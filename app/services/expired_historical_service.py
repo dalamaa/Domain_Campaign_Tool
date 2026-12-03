@@ -1,13 +1,22 @@
 """Expired-domain retention and lightweight historical archival rules."""
 
+import hashlib
+import json
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from app.models.models import (
+    Campaign,
+    CampaignEmailBlock,
     CampaignHistory,
+    CampaignStatus,
     Domain,
     HistoricalDomain,
+    HistoryEmailUsed,
+    Reservation,
+    ReservationEmailLink,
+    TodayBoardEntry,
     Setting,
     db,
 )
@@ -32,6 +41,18 @@ class ExpiredHistoricalValidationError(ExpiredHistoricalError):
     def __init__(self, message, *, stale_domain_ids=None):
         super().__init__(message)
         self.stale_domain_ids = stale_domain_ids or []
+
+
+class ExpiredHistoricalNotFoundError(ExpiredHistoricalError):
+    """Raised when a requested expired or historical record is missing."""
+
+
+class ExpiredHistoricalConflictError(ExpiredHistoricalError):
+    """Raised when a lifecycle rule prevents an expired/historical mutation."""
+
+
+DELETE_CONFIRMATION_REQUIRED = "DELETE DOMAIN"
+HISTORICAL_DELETE_CONFIRMATION_REQUIRED = "DELETE HISTORICAL RECORD"
 
 
 def validate_expired_domain_retention_days(value):
@@ -227,6 +248,206 @@ def _latest_campaign_values(domain):
     }
 
 
+def _campaign_management_summary(domain):
+    """Describe deletion scope without changing the domain lifecycle."""
+    campaigns = list(domain.campaigns or [])
+    campaign_ids = [campaign.id for campaign in campaigns]
+    history_count = (
+        CampaignHistory.query.filter(CampaignHistory.campaign_id.in_(campaign_ids)).count()
+        if campaign_ids else 0
+    )
+    block_count = (
+        CampaignEmailBlock.query.filter(CampaignEmailBlock.campaign_id.in_(campaign_ids)).count()
+        if campaign_ids else 0
+    )
+    reservation_count = (
+        Reservation.query.filter(Reservation.campaign_id.in_(campaign_ids)).count()
+        if campaign_ids else 0
+    )
+    board_count = (
+        TodayBoardEntry.query.filter(TodayBoardEntry.campaign_id.in_(campaign_ids)).count()
+        if campaign_ids else 0
+    )
+    meaningful_campaign_state = any(
+        campaign.status != CampaignStatus.DORMANT
+        or campaign.current_sequence != 0
+        or campaign.current_price != 0
+        or campaign.last_contact_date is not None
+        for campaign in campaigns
+    )
+    has_meaningful_activity = bool(
+        len(campaigns) > 1
+        or history_count
+        or block_count
+        or reservation_count
+        or board_count
+        or meaningful_campaign_state
+    )
+    requires_name_confirmation = has_meaningful_activity
+    if has_meaningful_activity:
+        deletion_scope = (
+            "This will permanently remove the domain, its campaign records, "
+            "campaign history, campaign-email associations, reservations, planner "
+            "entries, and their linked email-use records. "
+            "Email account records and unrelated historical records are not deleted."
+        )
+    elif not campaigns:
+        deletion_scope = (
+            "This will permanently remove this domain. Email account records and "
+            "unrelated historical records are not deleted. This action cannot be undone."
+        )
+    else:
+        deletion_scope = (
+            "This will permanently remove this domain and its unstarted campaign record. "
+            "Email account records and unrelated historical records are not deleted. "
+            "This action cannot be undone."
+        )
+    return {
+        "campaign_count": len(campaigns),
+        "history_count": history_count,
+        "email_association_count": block_count,
+        "reservation_count": reservation_count,
+        "planner_entry_count": board_count,
+        "has_meaningful_activity": has_meaningful_activity,
+        "requires_name_confirmation": requires_name_confirmation,
+        "deletion_scope": deletion_scope,
+        "delete_eligible": str(domain.status or "").upper() != "SOLD",
+        "deletion_fingerprint": _domain_deletion_fingerprint(domain),
+    }
+
+
+def domain_deletion_summary(domain):
+    """Expose the shared deletion-scope policy to other domain endpoints."""
+    return _campaign_management_summary(domain)
+
+
+def _fingerprint_value(value):
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if hasattr(value, "value"):
+        return value.value
+    return value
+
+
+def _fingerprint_row(row, fields):
+    return {
+        field: _fingerprint_value(getattr(row, field))
+        for field in fields
+    }
+
+
+def _domain_deletion_fingerprint(domain):
+    """Return a stable snapshot of the domain and owned campaign records."""
+    campaigns = sorted(domain.campaigns or [], key=lambda campaign: campaign.id)
+    campaign_ids = [campaign.id for campaign in campaigns]
+    history = (
+        CampaignHistory.query.filter(CampaignHistory.campaign_id.in_(campaign_ids))
+        .order_by(CampaignHistory.id.asc())
+        .all()
+        if campaign_ids else []
+    )
+    history_ids = [item.id for item in history]
+    email_blocks = (
+        CampaignEmailBlock.query.filter(
+            CampaignEmailBlock.campaign_id.in_(campaign_ids)
+        ).order_by(CampaignEmailBlock.id.asc()).all()
+        if campaign_ids else []
+    )
+    reservations = (
+        Reservation.query.filter(Reservation.campaign_id.in_(campaign_ids))
+        .order_by(Reservation.id.asc())
+        .all()
+        if campaign_ids else []
+    )
+    reservation_ids = [item.id for item in reservations]
+    reservation_email_links = (
+        ReservationEmailLink.query.filter(
+            ReservationEmailLink.reservation_id.in_(reservation_ids)
+        ).order_by(ReservationEmailLink.id.asc()).all()
+        if reservation_ids else []
+    )
+    planner_entries = (
+        TodayBoardEntry.query.filter(
+            TodayBoardEntry.campaign_id.in_(campaign_ids)
+        ).order_by(TodayBoardEntry.id.asc()).all()
+        if campaign_ids else []
+    )
+    history_email_used = (
+        HistoryEmailUsed.query.filter(
+            HistoryEmailUsed.history_id.in_(history_ids)
+        ).order_by(HistoryEmailUsed.id.asc()).all()
+        if history_ids else []
+    )
+    snapshot = {
+        "domain": _fingerprint_row(domain, (
+            "id", "domain_name", "expiry_date", "status", "notes", "created_at",
+        )),
+        "campaigns": [
+            _fingerprint_row(campaign, (
+                "id", "domain_id", "status", "start_date", "last_contact_date",
+                "current_price", "current_sequence", "rest_start_date",
+                "rest_end_date", "handled_by", "last_action", "notes",
+                "created_at", "updated_at",
+            ))
+            for campaign in campaigns
+        ],
+        "history": [
+            _fingerprint_row(item, (
+                "id", "campaign_id", "sequence", "action_type", "action_date",
+                "edited_at", "price_before", "price_after", "sequence_before",
+                "sequence_after", "notes",
+            ))
+            for item in history
+        ],
+        "history_email_used": [
+            _fingerprint_row(item, ("id", "history_id", "email_code"))
+            for item in history_email_used
+        ],
+        "email_blocks": [
+            _fingerprint_row(item, ("id", "campaign_id", "email_code"))
+            for item in email_blocks
+        ],
+        "reservations": [
+            _fingerprint_row(item, (
+                "id", "campaign_id", "date", "status", "is_override",
+                "created_at", "updated_at",
+            ))
+            for item in reservations
+        ],
+        "reservation_email_links": [
+            _fingerprint_row(item, ("id", "reservation_id", "email_code"))
+            for item in reservation_email_links
+        ],
+        "planner_entries": [
+            _fingerprint_row(item, (
+                "id", "business_date", "campaign_id", "position", "is_done",
+                "is_removed", "created_at", "updated_at",
+            ))
+            for item in planner_entries
+        ],
+    }
+    encoded = json.dumps(
+        snapshot,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _historical_deletion_fingerprint(record):
+    snapshot = _fingerprint_row(record, (
+        "id", "domain_name", "expiry_date", "last_email_used", "retired_at",
+    ))
+    encoded = json.dumps(
+        snapshot,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _serialize_expired_domain(
     domain,
     *,
@@ -277,6 +498,7 @@ def _serialize_expired_domain(
         "last_price": values["last_price"],
         "status": str(domain.status or ""),
         "eligible_on": eligible_on.isoformat() if eligible_on else None,
+        **_campaign_management_summary(domain),
     }
 
 
@@ -323,6 +545,13 @@ def serialize_historical_domain(record):
         "expiry_date": record.expiry_date.isoformat() if record.expiry_date else None,
         "last_email_used": record.last_email_used,
         "retired_at": record.retired_at.isoformat() if record.retired_at else None,
+        "delete_eligible": True,
+        "deletion_fingerprint": _historical_deletion_fingerprint(record),
+        "deletion_scope": (
+            "This removes only the lightweight Historical snapshot. "
+            "It does not recreate or delete an operational domain or campaign. "
+            "Email account records are not deleted."
+        ),
     }
 
 
@@ -355,6 +584,173 @@ def list_expired_historical(*, expired_search=None, historical_search=None, busi
         ),
         "historical": list_historical_domains(search=historical_search),
     }
+
+
+def _require_expired_domain(domain_id, *, business_today=None, for_update=False):
+    if for_update:
+        domain = db.session.execute(
+            select(Domain)
+            .where(Domain.id == domain_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if domain is not None:
+            db.session.execute(
+                select(Campaign)
+                .where(Campaign.domain_id == domain_id)
+                .with_for_update()
+            ).scalars().all()
+            db.session.expire(domain, ["campaigns"])
+    else:
+        domain = db.session.get(Domain, domain_id)
+    if domain is None:
+        raise ExpiredHistoricalNotFoundError("Expired domain not found.")
+    if str(domain.status or "").upper() == "SOLD":
+        raise ExpiredHistoricalConflictError(
+            "Sold domains cannot be restored or deleted from Expired / Historical."
+        )
+    if not is_expired_domain(domain, business_today=business_today):
+        raise ExpiredHistoricalConflictError(
+            "This domain is no longer in Expired / Historical. Refresh the page and try again."
+        )
+    return domain
+
+
+def correct_expired_domain_expiry(domain_id, expiry_date, *, business_today=None):
+    """Correct an expired operational domain without restarting completed work."""
+    today = business_today or get_business_today()
+    if not isinstance(expiry_date, date):
+        raise TypeError("expiry_date must be a date.")
+    domain = _require_expired_domain(domain_id, business_today=today)
+    domain.expiry_date = expiry_date
+
+    # An explicit EXPIRED status must not prevent a corrected future/today
+    # expiry from returning to the operational view.
+    restored = expiry_date >= today
+    if restored and str(domain.status or "").upper() == "EXPIRED":
+        domain.status = "AVAILABLE"
+
+    latest_campaign = select_latest_campaign(domain.campaigns)
+    if restored and latest_campaign is not None:
+        has_history = CampaignHistory.query.filter_by(
+            campaign_id=latest_campaign.id
+        ).count() > 0
+        if (
+            not has_history
+            and latest_campaign.current_sequence == 0
+            and latest_campaign.current_price == 0
+            and latest_campaign.last_contact_date is None
+        ):
+            # A newly added, never-worked domain returns to the dormant state.
+            latest_campaign.status = CampaignStatus.DORMANT
+
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return {
+        "domain": _serialize_expired_domain(
+            domain,
+            business_today=today,
+            retention_days=get_expired_domain_retention_days(),
+            auto_archive_days=get_expired_domain_auto_archive_days(),
+        ),
+        "restored": restored,
+    }
+
+
+def correct_historical_domain_expiry(historical_id, expiry_date):
+    """Correct only a lightweight historical snapshot."""
+    if not isinstance(expiry_date, date):
+        raise TypeError("expiry_date must be a date.")
+    record = db.session.get(HistoricalDomain, historical_id)
+    if record is None:
+        raise ExpiredHistoricalNotFoundError("Historical domain not found.")
+    record.expiry_date = expiry_date
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return serialize_historical_domain(record)
+
+
+def delete_expired_domain(
+    domain_id,
+    *,
+    confirmation,
+    typed_domain_name=None,
+    expected_deletion_fingerprint=None,
+    business_today=None,
+):
+    """Delete one expired domain and its owned campaign records atomically."""
+    if confirmation != DELETE_CONFIRMATION_REQUIRED:
+        raise ExpiredHistoricalValidationError(
+            "Explicit deletion confirmation is required."
+        )
+    today = business_today or get_business_today()
+    domain = _require_expired_domain(
+        domain_id,
+        business_today=today,
+        for_update=True,
+    )
+    summary = _campaign_management_summary(domain)
+    if expected_deletion_fingerprint != summary["deletion_fingerprint"]:
+        raise ExpiredHistoricalConflictError(
+            "This deletion confirmation is stale because the domain or its "
+            "campaign associations changed. Refresh Expired / Historical and try again."
+        )
+    if summary["requires_name_confirmation"]:
+        if (typed_domain_name or "").strip().casefold() != domain.domain_name.strip().casefold():
+            raise ExpiredHistoricalValidationError(
+                "Type the exact domain name to confirm deletion of its campaign history."
+            )
+    domain_name = domain.domain_name
+    try:
+        db.session.delete(domain)
+        db.session.flush()
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return {
+        "domain_name": domain_name,
+        "deleted_campaign_count": summary["campaign_count"],
+        "had_meaningful_activity": summary["has_meaningful_activity"],
+    }
+
+
+def delete_historical_domain(
+    historical_id,
+    *,
+    confirmation,
+    expected_deletion_fingerprint=None,
+):
+    """Delete a lightweight snapshot without touching operational records."""
+    if confirmation != HISTORICAL_DELETE_CONFIRMATION_REQUIRED:
+        raise ExpiredHistoricalValidationError(
+            "Explicit historical-record deletion confirmation is required."
+        )
+    record = db.session.execute(
+        select(HistoricalDomain)
+        .where(HistoricalDomain.id == historical_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if record is None:
+        raise ExpiredHistoricalNotFoundError("Historical domain not found.")
+    if expected_deletion_fingerprint != _historical_deletion_fingerprint(record):
+        raise ExpiredHistoricalConflictError(
+            "This historical deletion confirmation is stale because the snapshot "
+            "changed. Refresh Expired / Historical and try again."
+        )
+    domain_name = record.domain_name
+    try:
+        db.session.delete(record)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    return {"domain_name": domain_name}
 
 
 def _historical_snapshot(domain):

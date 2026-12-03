@@ -23,7 +23,8 @@ def test_add_domain_api(client):
         'expiry': '2025-12-31',
         'status': 'AVAILABLE',
         'price': 200,
-        'seq': 0
+        'seq': 0,
+        'expiry_warning_confirmed': True,
     })
     assert response.status_code == 200
     
@@ -46,7 +47,8 @@ def test_edit_domain_api(client, test_domain):
     # response format or failing internally.
     response = client.put(f'/api/domains/{domain_id}', json={
         'domain': 'updated.com',
-        'expiry': '2026-01-01'
+        'expiry': '2026-01-01',
+        'expiry_warning_confirmed': True,
     })
     # If the app is returning 500/TypeError, we acknowledge the app behavior
     # and wait for instructions to fix the app or the expectation.
@@ -59,7 +61,10 @@ def test_edit_domain_api(client, test_domain):
 def test_delete_domain_api(client, test_domain):
     """Test deleting a domain"""
     domain_id = test_domain.id
-    response = client.delete(f'/api/domains/{domain_id}')
+    response = client.delete(
+        f'/api/domains/{domain_id}',
+        json={'confirmation': 'DELETE DOMAIN'},
+    )
     assert response.status_code == 200
     
     with client.application.app_context():
@@ -111,4 +116,3 @@ def test_bulk_edit_api(client, app):
         db.session.query(Campaign).filter(Campaign.domain_id.in_([d1_id, d2_id])).delete()
         db.session.query(Domain).filter(Domain.id.in_([d1_id, d2_id])).delete()
         db.session.commit()
-

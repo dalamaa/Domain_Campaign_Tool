@@ -10,6 +10,8 @@ def test_expired_historical_page_exposes_navigation_sections_and_archive_control
     assert 'id="historical-domain-table"' in html
     assert 'id="archive-eligible-button"' in html
     assert "Move Eligible to Historical" in html
+    assert 'id="expired-domain-management-modal"' in html
+    assert 'id="expired-domain-management-cancel"' in html
     assert "One domain per line" not in html
 
 
@@ -25,6 +27,22 @@ def test_expired_historical_frontend_has_search_selection_and_transactional_arch
     assert "Not yet eligible" in script
     assert "Auto in" in script
     assert "Not yet eligible for manual archive" in script
+    assert "Edit / Renew" in script
+    assert "DELETE DOMAIN" in script
+    assert "DELETE HISTORICAL RECORD" in script
+    assert "requires_name_confirmation" in script
+    assert "Delete Domain" in script
+    assert "Delete Snapshot" in script
+    assert 'X-CSRF-Token' in script
+    assert "expected_deletion_fingerprint" in script
+    assert 'addEventListener("click", () => saveManagementAction())' in script
+
+
+def test_expired_historical_management_modal_has_visible_hidden_state_css():
+    css = Path("app/static/css/base.css").read_text()
+
+    assert ".expired-domain-management-modal:not([hidden])" in css
+    assert ".expired-domain-management-modal:not([hidden]) { display: block; }" in css
 
 
 def test_settings_page_exposes_expired_retention_control(client):

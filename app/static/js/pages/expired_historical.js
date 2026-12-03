@@ -7,6 +7,8 @@
     retentionDays: 60,
     autoArchiveDays: 90,
     selectedDomainIds: new Set(),
+    management: null,
+    csrfToken: null,
   };
 
   const byId = (id) => document.getElementById(id);
@@ -31,9 +33,24 @@
   }
 
   async function fetchJson(url, options) {
-    const response = await fetch(url, options);
+    const requestOptions = { ...(options || {}) };
+    const method = (requestOptions.method || "GET").toUpperCase();
+    const headers = { ...(requestOptions.headers || {}) };
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+      if (!state.csrfToken) {
+        throw new Error("Security token unavailable. Refresh the page and try again.");
+      }
+      headers["X-CSRF-Token"] = state.csrfToken;
+      requestOptions.headers = headers;
+    }
+    const response = await fetch(url, requestOptions);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Unable to complete the request.");
+    if (!response.ok) {
+      const error = new Error(data.error || "Unable to complete the request.");
+      error.code = data.code;
+      error.warning = data.warning;
+      throw error;
+    }
     return data;
   }
 
@@ -80,6 +97,10 @@
         <td>${row.sequence == null ? "—" : `S${row.sequence}`}</td>
         <td>${escapeHtml(row.email_used || "—")}</td>
         <td>${row.last_price == null ? "—" : `$${row.last_price}`}</td>
+        <td><div class="expired-domain-action-group">
+          <button class="btn btn-subtle btn-compact" type="button" data-expired-action="edit" data-expired-domain-id="${row.domain_id}">Edit / Renew</button>
+          <button class="btn btn-subtle btn-compact" type="button" data-expired-action="delete" data-expired-domain-id="${row.domain_id}" ${row.delete_eligible ? "" : "disabled"}>Delete</button>
+        </div></td>
       </tr>`).join("");
     updateArchiveButton();
   }
@@ -94,12 +115,17 @@
         <td>${escapeHtml(formatDate(row.expiry_date))}</td>
         <td>${escapeHtml(row.last_email_used || "—")}</td>
         <td>${escapeHtml(formatDateTime(row.retired_at))}</td>
+        <td><div class="expired-domain-action-group">
+          <button class="btn btn-subtle btn-compact" type="button" data-historical-action="edit" data-historical-id="${row.id}">Edit Expiry</button>
+          <button class="btn btn-subtle btn-compact" type="button" data-historical-action="delete" data-historical-id="${row.id}">Delete Snapshot</button>
+        </div></td>
       </tr>`).join("");
   }
 
   async function loadExpiredHistorical() {
     try {
       const data = await fetchJson("/api/expired-historical");
+      state.csrfToken = data.csrf_token || state.csrfToken;
       state.expired = data.expired || [];
       state.historical = data.historical || [];
       state.retentionDays = data.retention_days;
@@ -133,11 +159,198 @@
     }
   }
 
+  function managementElements() {
+    return {
+      modal: byId("expired-domain-management-modal"),
+      title: byId("expired-domain-management-title"),
+      description: byId("expired-domain-management-description"),
+      editFields: byId("expired-domain-edit-fields"),
+      deleteFields: byId("expired-domain-delete-fields"),
+      deleteScope: byId("expired-domain-delete-scope"),
+      deleteNameLabel: byId("expired-domain-delete-name-label"),
+      deleteNameInput: byId("expired-domain-delete-name-input"),
+      expiryInput: byId("expired-domain-expiry-input"),
+      error: byId("expired-domain-management-error"),
+      save: byId("expired-domain-management-save"),
+    };
+  }
+
+  function closeManagementModal() {
+    const elements = managementElements();
+    if (!elements.modal) return;
+    elements.modal.hidden = true;
+    document.removeEventListener("keydown", handleManagementModalKeydown);
+    const returnTarget = state.management?.returnTarget;
+    state.management = null;
+    elements.error.hidden = true;
+    elements.error.textContent = "";
+    elements.deleteNameInput.value = "";
+    elements.save.classList.remove("btn-danger");
+    if (returnTarget && document.contains(returnTarget)) returnTarget.focus();
+  }
+
+  function managementFocusableElements(modal) {
+    return Array.from(
+      modal.querySelectorAll(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => !element.hidden && !element.closest("[hidden]"));
+  }
+
+  function handleManagementModalKeydown(event) {
+    const modal = byId("expired-domain-management-modal");
+    if (!modal || modal.hidden) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (!byId("expired-domain-management-save").disabled) closeManagementModal();
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+    const focusable = managementFocusableElements(modal);
+    if (!focusable.length) {
+      event.preventDefault();
+      modal.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function openEditModal(kind, row) {
+    const elements = managementElements();
+    state.management = { kind, row, mode: "edit", returnTarget: document.activeElement };
+    elements.title.textContent = kind === "expired" ? "Edit Expiry Date" : "Edit Historical Expiry";
+    elements.description.textContent = kind === "expired"
+      ? `${row.domain_name} is currently expired. Correcting the date can return it to the operational view.`
+      : `${row.domain_name} is a lightweight historical snapshot. This changes the snapshot only.`;
+    elements.editFields.hidden = false;
+    elements.deleteFields.hidden = true;
+    elements.expiryInput.value = row.expiry_date || "";
+    elements.save.textContent = "Save Expiry";
+    elements.save.classList.remove("btn-danger");
+    elements.error.hidden = true;
+    elements.modal.hidden = false;
+    document.addEventListener("keydown", handleManagementModalKeydown);
+    elements.expiryInput.focus();
+  }
+
+  function openDeleteModal(kind, row) {
+    const elements = managementElements();
+    state.management = { kind, row, mode: "delete", returnTarget: document.activeElement };
+    const isExpired = kind === "expired";
+    const requiresName = Boolean(row.requires_name_confirmation);
+    elements.title.textContent = isExpired ? `Delete ${row.domain_name}?` : `Delete ${row.domain_name} snapshot?`;
+    elements.description.textContent = isExpired
+      ? "This is a permanent deletion. Review the consequences before continuing."
+      : "This is a permanent deletion of the lightweight historical record."
+    elements.editFields.hidden = true;
+    elements.deleteFields.hidden = false;
+    elements.deleteScope.textContent = row.deletion_scope || (
+      isExpired
+        ? "This will permanently remove this domain from the application. This action cannot be undone."
+        : "This removes only the historical snapshot; it does not affect an operational domain."
+    );
+    elements.deleteNameLabel.hidden = !requiresName;
+    elements.deleteNameInput.value = "";
+    elements.deleteNameInput.required = requiresName;
+    elements.save.textContent = isExpired ? "Delete Domain" : "Delete Snapshot";
+    elements.save.classList.add("btn-danger");
+    elements.error.hidden = true;
+    elements.modal.hidden = false;
+    document.addEventListener("keydown", handleManagementModalKeydown);
+    if (requiresName) elements.deleteNameInput.focus();
+    else elements.save.focus();
+  }
+
+  async function saveManagementAction(expiryWarningConfirmed = false) {
+    const elements = managementElements();
+    const management = state.management;
+    if (!management) return;
+    elements.save.disabled = true;
+    elements.error.hidden = true;
+    try {
+      const { kind, row, mode } = management;
+      if (mode === "edit") {
+        const expiryDate = elements.expiryInput.value;
+        if (!expiryDate) throw new Error("Expiry date is required.");
+        const endpoint = kind === "expired"
+          ? `/api/expired-historical/domains/${row.domain_id}`
+          : `/api/expired-historical/historical/${row.id}`;
+        const result = await fetchJson(endpoint, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            expiry_date: expiryDate,
+            ...(expiryWarningConfirmed ? { expiry_warning_confirmed: true } : {}),
+          }),
+        });
+        closeManagementModal();
+        showToast(result.restored ? `${row.domain_name} restored to the operational view.` : "Expiry date updated.");
+      } else if (kind === "expired") {
+        const payload = {
+          confirmation: "DELETE DOMAIN",
+          expected_deletion_fingerprint: row.deletion_fingerprint,
+        };
+        if (row.requires_name_confirmation) {
+          payload.typed_domain_name = elements.deleteNameInput.value.trim();
+        }
+        const result = await fetchJson(`/api/expired-historical/domains/${row.domain_id}`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        closeManagementModal();
+        showToast(`${result.domain_name} was permanently deleted.`);
+      } else {
+        const result = await fetchJson(`/api/expired-historical/historical/${row.id}`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            confirmation: "DELETE HISTORICAL RECORD",
+            expected_deletion_fingerprint: row.deletion_fingerprint,
+          }),
+        });
+        closeManagementModal();
+        showToast(`${result.domain_name} historical snapshot was deleted.`);
+      }
+      state.selectedDomainIds.clear();
+      await loadExpiredHistorical();
+    } catch (error) {
+      if (error.code === "EXPIRY_DATE_WARNING" && management.mode === "edit") {
+        const warning = error.warning || {};
+        if (window.confirm(`${warning.title || "Expiry date warning"}\n\n${warning.message || error.message}\n\nContinue anyway?`)) {
+          elements.save.disabled = false;
+          return saveManagementAction(true);
+        }
+      }
+      elements.error.textContent = error.message;
+      elements.error.hidden = false;
+      elements.save.disabled = false;
+    }
+  }
+
+  function findActionRow(kind, id) {
+    const rows = kind === "expired" ? state.expired : state.historical;
+    return rows.find((row) => (kind === "expired" ? row.domain_id : row.id) === id);
+  }
+
   function bindEvents() {
     byId("archive-eligible-button").addEventListener("click", archiveEligible);
     byId("refresh-expired-historical-button").addEventListener("click", loadExpiredHistorical);
     byId("expired-domain-search").addEventListener("input", renderExpiredDomains);
     byId("historical-domain-search").addEventListener("input", renderHistoricalDomains);
+    byId("expired-domain-management-cancel").addEventListener("click", closeManagementModal);
+    byId("expired-domain-management-save").addEventListener("click", () => saveManagementAction());
     byId("expired-domain-table-body").addEventListener("change", (event) => {
       const checkbox = event.target.closest("[data-expired-domain-id]");
       if (!checkbox) return;
@@ -145,6 +358,22 @@
       if (checkbox.checked) state.selectedDomainIds.add(id);
       else state.selectedDomainIds.delete(id);
       updateArchiveButton();
+    });
+    byId("expired-domain-table-body").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-expired-action]");
+      if (!button) return;
+      const row = findActionRow("expired", Number(button.dataset.expiredDomainId));
+      if (!row) return;
+      if (button.dataset.expiredAction === "edit") openEditModal("expired", row);
+      if (button.dataset.expiredAction === "delete") openDeleteModal("expired", row);
+    });
+    byId("historical-domain-table-body").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-historical-action]");
+      if (!button) return;
+      const row = findActionRow("historical", Number(button.dataset.historicalId));
+      if (!row) return;
+      if (button.dataset.historicalAction === "edit") openEditModal("historical", row);
+      if (button.dataset.historicalAction === "delete") openDeleteModal("historical", row);
     });
   }
 

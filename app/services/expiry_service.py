@@ -1,8 +1,9 @@
 """Shared configuration and date rules for the dashboard expiry view."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from app.services.settings_service import get_setting, set_setting
+from app.services.time_service import get_business_today
 
 
 EXPIRING_SOON_SETTING = "EXPIRING_SOON_DAYS"
@@ -10,6 +11,42 @@ EXPIRING_SOON_DEFAULT_DAYS = 60
 # Ten years is large enough for operational planning while preventing unsafe
 # values from being stored or used in date arithmetic.
 MAX_EXPIRING_SOON_DAYS = 3650
+
+
+class ExpiryDateWarningRequired(ValueError):
+    """Raised when a past or same-day expiry needs explicit confirmation."""
+
+    code = "EXPIRY_DATE_WARNING"
+
+    def __init__(self, expiry_date, business_today):
+        self.expiry_date = expiry_date
+        self.business_today = business_today
+        super().__init__(
+            "The expiry date is today or in the past. "
+            "This domain may immediately appear under Expired / Historical."
+        )
+
+
+def expiry_warning_required(expiry_date, *, business_today=None):
+    """Return whether an expiry date needs the explicit expired-date warning."""
+    if expiry_date is None:
+        return False
+    if not isinstance(expiry_date, date):
+        raise TypeError("expiry_date must be a date.")
+    today = business_today or get_business_today()
+    return expiry_date <= today
+
+
+def require_expiry_warning_confirmation(
+    expiry_date,
+    *,
+    confirmed=False,
+    business_today=None,
+):
+    """Require an explicit acknowledgement before saving an expired date."""
+    today = business_today or get_business_today()
+    if expiry_warning_required(expiry_date, business_today=today) and confirmed is not True:
+        raise ExpiryDateWarningRequired(expiry_date, today)
 
 
 def _validate_expiring_soon_days(value):

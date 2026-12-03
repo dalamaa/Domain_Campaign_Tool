@@ -677,19 +677,33 @@ async function saveBulkEdit() {
       `Confirm bulk update for ${ids.length} domains:\n\n${summaryList.join("\n")}`,
     )
   ) {
-    const res = await fetch("/api/domains/bulk-edit", {
+    const payload = { ids, updates };
+    let res = await fetch("/api/domains/bulk-edit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, updates }),
+      body: JSON.stringify(payload),
     });
+    let result = await res.json().catch(() => ({}));
+    if (!res.ok && result.code === "EXPIRY_DATE_WARNING") {
+      const warning = result.warning || {};
+      if (!confirm(`${warning.title || "Expiry date warning"}\n\n${warning.message || result.error}\n\nContinue this bulk update?`)) {
+        return;
+      }
+      payload.expiry_warning_confirmed = true;
+      res = await fetch("/api/domains/bulk-edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      result = await res.json().catch(() => ({}));
+    }
 
     if (res.ok) {
       alert("Bulk update successful.");
       await renderDomainTable();
       closeBulkModal();
     } else {
-      const err = await res.json();
-      alert("Error: " + (err.error || "Update failed"));
+      alert("Error: " + (result.error || "Update failed"));
     }
   }
 }
@@ -712,7 +726,18 @@ async function bulkDeleteDomains() {
   }
 
   for (let id of selected) {
-    const res = await fetch(`/api/domains/${id}`, { method: "DELETE" });
+    const record = domains.find((domain) => domain.id == id);
+    const domainName = record?.domain || "selected domain";
+    const typed = prompt(`Type ${domainName} to confirm permanent deletion:`);
+    if (typed === null || typed.trim().toLowerCase() !== domainName.trim().toLowerCase()) {
+      alert(`Deletion cancelled for ${domainName}. The domain name did not match.`);
+      continue;
+    }
+    const res = await fetch(`/api/domains/${id}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmation: "DELETE DOMAIN", typed_domain_name: typed.trim() }),
+    });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       alert(
@@ -1125,7 +1150,7 @@ function showBulkImportConfirmation(ready) {
   document.getElementById("bulk-import-cancel-confirm-btn").onclick = () => { confirmation.style.display = "none"; };
 }
 
-async function submitFinalBulkImport() {
+async function submitFinalBulkImport(expiryWarningConfirmed = false) {
   const confirmation = document.getElementById("bulk-import-confirmation");
   const importButton = document.getElementById("bulk-import-confirm-btn");
   importButton.disabled = true;
@@ -1135,9 +1160,21 @@ async function submitFinalBulkImport() {
   formData.append("campaign_history_csv", bulkImportFiles.campaignHistory);
   formData.append("email_usage_csv", bulkImportFiles.emailUsage);
   formData.append("conflict_selections", JSON.stringify(bulkImportConflictSelections));
+  if (expiryWarningConfirmed) formData.append("expiry_warning_confirmed", "1");
   try {
     const response = await fetch("/api/domains/import/final", { method: "POST", body: formData });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok && data.code === "EXPIRY_DATE_WARNING") {
+      const warning = data.warning || {};
+      if (!confirm(`${warning.title || "Expiry date warning"}\n\n${warning.message || data.error}\n\nContinue this import?`)) {
+        importButton.disabled = false;
+        document.getElementById("bulk-import-cancel-confirm-btn").disabled = false;
+        importButton.textContent = "Import";
+        return;
+      }
+      await submitFinalBulkImport(true);
+      return;
+    }
     if (!response.ok) throw new Error(data.error || "Final import failed.");
     renderBulkImportResult(data.results || []);
     confirmation.style.display = "none";
@@ -1247,27 +1284,36 @@ async function saveDomain() {
   const method = id ? "PUT" : "POST";
   const url = id ? `/api/domains/${id}` : "/api/domains";
 
-  // Update Domain / Campaign
-  const res = await fetch(url, {
-    method: method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(updates),
-  });
-
-  if (res.ok) {
-    alert(`Domain ${id ? "updated" : "added"} successfully.`);
-    renderDomainTable();
-    closeModal();
-  } else {
-    let errorMsg = "Unknown error";
-    try {
-      const err = await res.json();
-      errorMsg = err.error || errorMsg;
-    } catch (e) {
-      // Fallback if not JSON
-    }
-    alert("Save failed: " + errorMsg);
+  async function submitDomain(payload) {
+    return fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   }
+
+  let res = await submitDomain(updates);
+  let result = await res.json().catch(() => ({}));
+  if (!res.ok && result.code === "EXPIRY_DATE_WARNING") {
+    const warning = result.warning || {};
+    const confirmed = confirm(
+      `${warning.title || "Expiry date warning"}\n\n` +
+      `${warning.message || result.error}\n\n` +
+      "Are you sure you want to continue?",
+    );
+    if (!confirmed) return;
+    updates.expiry_warning_confirmed = true;
+    res = await submitDomain(updates);
+    result = await res.json().catch(() => ({}));
+  }
+
+  if (!res.ok) {
+    alert("Save failed: " + (result.error || "Unknown error"));
+    return;
+  }
+  alert(`Domain ${id ? "updated" : "added"} successfully.`);
+  renderDomainTable();
+  closeModal();
 }
 
 // 3. Fix modal population in domains.js
@@ -1275,6 +1321,7 @@ function openModal(id = null) {
   document.getElementById("domain-modal").style.display = "block";
   const modalTitle = document.getElementById("modal-title");
   const domainInput = document.getElementById("form-domain");
+  const expiryInput = document.getElementById("form-expiry");
   const c = domains.find((x) => x.id === id);
 
   const statusEl = document.getElementById("form-status");
@@ -1283,7 +1330,8 @@ function openModal(id = null) {
     document.getElementById("edit-id").value = c.id;
     domainInput.value = c.domain;
     domainInput.readOnly = true;
-    document.getElementById("form-expiry").value = c.expiry || "";
+    expiryInput.value = c.expiry || "";
+    expiryInput.disabled = true;
 
     statusEl.value = c.status || "";
     statusEl.disabled = true;
@@ -1292,7 +1340,8 @@ function openModal(id = null) {
     document.getElementById("edit-id").value = "";
     domainInput.value = "";
     domainInput.readOnly = false;
-    document.getElementById("form-expiry").value = "";
+    expiryInput.value = "";
+    expiryInput.disabled = false;
 
     statusEl.value = "";
     statusEl.disabled = false;

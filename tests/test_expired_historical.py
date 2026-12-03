@@ -29,6 +29,11 @@ from app.services.expired_historical_service import (
 from app.scheduler import archive_expired_domains_automatically
 
 
+def csrf_headers(client):
+    token = client.get("/api/expired-historical").get_json()["csrf_token"]
+    return {"X-CSRF-Token": token}
+
+
 def add_expired_domain(name, expiry_date, *, status="AVAILABLE", with_campaign=False):
     domain = Domain(domain_name=name, expiry_date=expiry_date, status=status)
     db.session.add(domain)
@@ -155,6 +160,7 @@ def test_archive_rejects_mixed_selected_eligibility_without_mutation(client, app
         response = client.post(
             "/api/expired-historical/archive",
             json={"domain_ids": [eligible.id, ineligible.id]},
+            headers=csrf_headers(client),
         )
 
         assert response.status_code == 409

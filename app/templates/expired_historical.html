@@ -38,6 +38,7 @@
             <th>Seq</th>
             <th>Email Used</th>
             <th>Last Price</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="expired-domain-table-body"></tbody>
@@ -68,6 +69,7 @@
             <th>Expiry</th>
             <th>Last Email Used</th>
             <th>Retired</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="historical-domain-table-body"></tbody>
@@ -75,6 +77,38 @@
     </div>
     <p id="historical-domain-empty" class="muted" hidden>No historical domains match the current search.</p>
   </section>
+</div>
+
+<div
+  id="expired-domain-management-modal"
+  class="modal expired-domain-management-modal"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="expired-domain-management-title"
+  hidden
+>
+  <h3 id="expired-domain-management-title">Edit Expiry Date</h3>
+  <p id="expired-domain-management-description" class="expired-domain-management-description"></p>
+
+  <div id="expired-domain-edit-fields">
+    <label for="expired-domain-expiry-input">Expiry date</label>
+    <input id="expired-domain-expiry-input" type="date" />
+    <p class="muted">A future date returns an eligible domain to the operational view. Edit also serves as Restore / Renew; campaign history is preserved.</p>
+  </div>
+
+  <div id="expired-domain-delete-fields" hidden>
+    <div id="expired-domain-delete-scope" class="alert-warning"></div>
+    <label id="expired-domain-delete-name-label" for="expired-domain-delete-name-input" hidden>
+      Type the domain name to confirm
+      <input id="expired-domain-delete-name-input" type="text" autocomplete="off" />
+    </label>
+  </div>
+
+  <p id="expired-domain-management-error" class="form-error" role="alert" hidden></p>
+  <div class="expired-domain-management-actions">
+    <button class="btn btn-secondary" type="button" id="expired-domain-management-cancel">Cancel</button>
+    <button class="btn btn-primary" type="button" id="expired-domain-management-save">Save Expiry</button>
+  </div>
 </div>
 
 <script src="{{ url_for('static', filename='js/shared.js') }}"></script>
