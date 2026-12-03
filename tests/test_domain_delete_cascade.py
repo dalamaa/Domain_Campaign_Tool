@@ -44,7 +44,10 @@ def test_domain_without_campaign_can_be_deleted(client, app):
         db.session.commit()
         domain_id = domain.id
 
-        response = client.delete(f"/api/domains/{domain_id}")
+        response = client.delete(
+            f"/api/domains/{domain_id}",
+            json={"confirmation": "DELETE DOMAIN"},
+        )
 
         assert response.status_code == 200
         assert response.get_json() == {"success": True}
@@ -58,7 +61,13 @@ def test_domain_with_campaign_is_deleted_without_nulling_campaign_fk(client, app
         domain_id, campaign_id = domain.id, campaign.id
         db.session.commit()
 
-        response = client.delete(f"/api/domains/{domain_id}")
+        response = client.delete(
+            f"/api/domains/{domain_id}",
+            json={
+                "confirmation": "DELETE DOMAIN",
+                "typed_domain_name": domain.domain_name,
+            },
+        )
 
         assert response.status_code == 200
         assert db.session.get(Domain, domain_id) is None
@@ -123,7 +132,13 @@ def test_domain_with_multiple_campaigns_and_owned_records_is_deleted_atomically(
             link.id,
         )
 
-        response = client.delete(f"/api/domains/{domain_id}")
+        response = client.delete(
+            f"/api/domains/{domain_id}",
+            json={
+                "confirmation": "DELETE DOMAIN",
+                "typed_domain_name": domain.domain_name,
+            },
+        )
 
         assert response.status_code == 200
         assert response.get_json() == {"success": True}
@@ -159,7 +174,13 @@ def test_delete_database_failure_rolls_back_and_returns_json(client, app, monkey
             raise SQLAlchemyError("simulated delete failure")
 
         monkeypatch.setattr(db.session, "commit", fail_commit)
-        response = client.delete(f"/api/domains/{domain_id}")
+        response = client.delete(
+            f"/api/domains/{domain_id}",
+            json={
+                "confirmation": "DELETE DOMAIN",
+                "typed_domain_name": domain.domain_name,
+            },
+        )
         monkeypatch.setattr(db.session, "commit", original_commit)
 
         assert response.status_code == 500
@@ -169,4 +190,3 @@ def test_delete_database_failure_rolls_back_and_returns_json(client, app, monkey
         assert db.session.get(Campaign, campaign_id) is not None
         # The rollback leaves the session usable for subsequent work.
         db.session.commit()
-

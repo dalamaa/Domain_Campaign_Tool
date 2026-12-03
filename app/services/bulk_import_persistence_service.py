@@ -18,6 +18,7 @@ from app.models.models import (
     db,
 )
 from app.services.bulk_import_service import normalize_domain
+from app.services.expiry_service import require_expiry_warning_confirmation
 
 
 def _date(value):
@@ -123,7 +124,7 @@ def _persist_one(item):
     return {"domain": item["domain"], "status": "IMPORTED", "campaign_id": campaign.id}
 
 
-def persist_ready_import(records):
+def persist_ready_import(records, *, expiry_warning_confirmed=False):
     """Persist eligible records with one savepoint per campaign.
 
     The caller's session is committed once after all savepoints complete.
@@ -131,7 +132,16 @@ def persist_ready_import(records):
     """
     results = []
     try:
-        for item in records.get("results", records if isinstance(records, list) else []):
+        eligible_records = records.get("results", records if isinstance(records, list) else [])
+        if not expiry_warning_confirmed:
+            for item in eligible_records:
+                if item.get("final_eligibility") != "READY_TO_IMPORT":
+                    continue
+                require_expiry_warning_confirmation(
+                    _as_date(item.get("expiry_date")),
+                    confirmed=False,
+                )
+        for item in eligible_records:
             savepoint = db.session.begin_nested()
             try:
                 results.append(_persist_one(item))

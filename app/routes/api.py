@@ -1,4 +1,5 @@
 from flask import Blueprint, jsonify, request, send_file
+from functools import wraps
 from app.models.models import db, EmailAccount
 from sqlalchemy import asc
 import csv
@@ -7,6 +8,10 @@ import json
 from sqlalchemy import desc
 from datetime import date, datetime, timedelta
 from app.services.time_service import get_business_today
+from app.services.expiry_service import (
+    ExpiryDateWarningRequired,
+    require_expiry_warning_confirmation,
+)
 
 from app.services.email_account_service import (
     BulkEmailAccountValidationError,
@@ -45,6 +50,46 @@ def _parse_positive_id(value, field_name):
     if type(value) is not int or value <= 0:
         raise ValueError(f"{field_name} must be a positive integer.")
     return value
+
+
+def _parse_domain_expiry(value, field_name="Expiry date"):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).")
+    try:
+        return date.fromisoformat(value.strip())
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).") from exc
+
+
+def _expiry_warning_response(exc):
+    return jsonify({
+        "success": False,
+        "code": exc.code,
+        "error": str(exc),
+        "warning": {
+            "title": "Expiry date warning",
+            "message": str(exc),
+            "expiry_date": exc.expiry_date.isoformat(),
+            "business_today": exc.business_today.isoformat(),
+        },
+    }), 409
+
+
+def _csrf_protected(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        from app.services.csrf_service import csrf_token_is_valid
+
+        if not csrf_token_is_valid(request.headers.get("X-CSRF-Token")):
+            return jsonify({
+                "success": False,
+                "error": "CSRF validation failed. Refresh the page and try again.",
+            }), 403
+        return view(*args, **kwargs)
+
+    return wrapped
 
 
 @bp.route('/backup/export.xlsx', methods=['GET'])
@@ -606,18 +651,22 @@ def save_expired_domain_settings():
 @bp.route('/expired-domains', methods=['GET'])
 def get_expired_historical():
     from app.services.expired_historical_service import list_expired_historical
+    from app.services.csrf_service import get_csrf_token
 
     try:
-        return jsonify(list_expired_historical(
+        payload = list_expired_historical(
             expired_search=request.args.get('expired_search', request.args.get('search')),
             historical_search=request.args.get('historical_search', request.args.get('search')),
-        ))
+        )
+        payload['csrf_token'] = get_csrf_token()
+        return jsonify(payload)
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 500
 
 
 @bp.route('/expired-historical/archive', methods=['POST'])
 @bp.route('/expired-domains/archive', methods=['POST'])
+@_csrf_protected
 def archive_expired_domains():
     from app.services.expired_historical_service import (
         ExpiredHistoricalValidationError,
@@ -637,6 +686,126 @@ def archive_expired_domains():
         if exc.stale_domain_ids:
             payload['stale_domain_ids'] = exc.stale_domain_ids
         return jsonify(payload), 409
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@bp.route('/expired-historical/domains/<int:domain_id>', methods=['PUT'])
+@bp.route('/expired-domains/<int:domain_id>', methods=['PUT'])
+@_csrf_protected
+def edit_expired_domain(domain_id):
+    from app.services.expired_historical_service import (
+        ExpiredHistoricalConflictError,
+        ExpiredHistoricalNotFoundError,
+        correct_expired_domain_expiry,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if set(data) - {'expiry_date', 'expiry_warning_confirmed'} or 'expiry_date' not in data:
+            raise ValueError('Only expiry_date may be edited here.')
+        expiry_date = _parse_domain_expiry(data['expiry_date'])
+        if expiry_date is None:
+            raise ValueError('Expiry date is required.')
+        require_expiry_warning_confirmation(
+            expiry_date,
+            confirmed=data.get('expiry_warning_confirmed') is True,
+        )
+        result = correct_expired_domain_expiry(domain_id, expiry_date)
+        return jsonify({'success': True, **result})
+    except ExpiredHistoricalNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except ExpiredHistoricalConflictError as exc:
+        return jsonify({'error': str(exc)}), 409
+    except ExpiryDateWarningRequired as exc:
+        return _expiry_warning_response(exc)
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@bp.route('/expired-historical/historical/<int:historical_id>', methods=['PUT'])
+@bp.route('/expired-domains/historical/<int:historical_id>', methods=['PUT'])
+@_csrf_protected
+def edit_historical_domain(historical_id):
+    from app.services.expired_historical_service import (
+        ExpiredHistoricalNotFoundError,
+        correct_historical_domain_expiry,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if set(data) - {'expiry_date'} or 'expiry_date' not in data:
+            raise ValueError('Only expiry_date may be edited here.')
+        expiry_date = _parse_domain_expiry(data['expiry_date'])
+        if expiry_date is None:
+            raise ValueError('Expiry date is required.')
+        record = correct_historical_domain_expiry(historical_id, expiry_date)
+        return jsonify({'success': True, 'historical': record})
+    except ExpiredHistoricalNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@bp.route('/expired-historical/domains/<int:domain_id>', methods=['DELETE'])
+@bp.route('/expired-domains/<int:domain_id>', methods=['DELETE'])
+@_csrf_protected
+def delete_expired_domain(domain_id):
+    from app.services.expired_historical_service import (
+        ExpiredHistoricalConflictError,
+        ExpiredHistoricalNotFoundError,
+        ExpiredHistoricalValidationError,
+        delete_expired_domain as delete_expired_domain_record,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if set(data) - {'confirmation', 'typed_domain_name', 'expected_deletion_fingerprint'}:
+            raise ValueError('Deletion data contains an unsupported field.')
+        result = delete_expired_domain_record(
+            domain_id,
+            confirmation=data.get('confirmation'),
+            typed_domain_name=data.get('typed_domain_name'),
+            expected_deletion_fingerprint=data.get('expected_deletion_fingerprint'),
+        )
+        return jsonify({'success': True, **result})
+    except ExpiredHistoricalNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except ExpiredHistoricalConflictError as exc:
+        return jsonify({'error': str(exc)}), 409
+    except ExpiredHistoricalValidationError as exc:
+        return jsonify({'error': str(exc)}), 400
+    except (TypeError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@bp.route('/expired-historical/historical/<int:historical_id>', methods=['DELETE'])
+@bp.route('/expired-domains/historical/<int:historical_id>', methods=['DELETE'])
+@_csrf_protected
+def delete_historical_domain(historical_id):
+    from app.services.expired_historical_service import (
+        ExpiredHistoricalConflictError,
+        ExpiredHistoricalNotFoundError,
+        ExpiredHistoricalValidationError,
+        delete_historical_domain as delete_historical_domain_record,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if set(data) != {'confirmation', 'expected_deletion_fingerprint'}:
+            raise ValueError('Historical deletion confirmation is required.')
+        result = delete_historical_domain_record(
+            historical_id,
+            confirmation=data.get('confirmation'),
+            expected_deletion_fingerprint=data.get('expected_deletion_fingerprint'),
+        )
+        return jsonify({'success': True, **result})
+    except ExpiredHistoricalNotFoundError as exc:
+        return jsonify({'error': str(exc)}), 404
+    except ExpiredHistoricalConflictError as exc:
+        return jsonify({'error': str(exc)}), 409
+    except ExpiredHistoricalValidationError as exc:
+        return jsonify({'error': str(exc)}), 400
     except (TypeError, ValueError) as exc:
         return jsonify({'error': str(exc)}), 400
 
@@ -1532,34 +1701,49 @@ def export_selected_domains():
 @bp.route('/domains', methods=['POST'])
 def add_domain():
     from app.models.models import Domain, Campaign, CampaignStatus
-    data = request.json
-    if Domain.query.filter_by(domain_name=data['domain']).first():
-        return jsonify({'error': 'Domain exists'}), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        domain_name = str(data['domain']).strip()
+        if not domain_name:
+            raise ValueError('Domain name is required.')
+        if Domain.query.filter_by(domain_name=domain_name).first():
+            return jsonify({'error': 'Domain exists'}), 400
 
-    expiry_date = None
-    if data.get('expiry'):
-        expiry_date = datetime.strptime(data['expiry'], '%Y-%m-%d').date()
+        expiry_date = _parse_domain_expiry(data.get('expiry'))
+        require_expiry_warning_confirmation(
+            expiry_date,
+            confirmed=data.get('expiry_warning_confirmed') is True,
+        )
 
-    new_dom = Domain(domain_name=data['domain'], expiry_date=expiry_date)
-    db.session.add(new_dom)
-    db.session.flush()
+        new_dom = Domain(domain_name=domain_name, expiry_date=expiry_date)
+        db.session.add(new_dom)
+        db.session.flush()
 
-    # A new domain starts Dormant (never worked on) unless explicitly started.
-    status = getattr(
-        CampaignStatus,
-        str(data.get('status', 'DORMANT')).upper(),
-        CampaignStatus.DORMANT,
-    )
-    seq = int(data['seq']) if str(data.get('seq', '')).isdigit() else 0
+        # A new domain starts Dormant (never worked on) unless explicitly started.
+        status = getattr(
+            CampaignStatus,
+            str(data.get('status', 'DORMANT')).upper(),
+            CampaignStatus.DORMANT,
+        )
+        seq = int(data['seq']) if str(data.get('seq', '')).isdigit() else 0
 
-    new_camp = Campaign(
-        domain_id=new_dom.id, status=status,
-        start_date=datetime.utcnow(), current_price=int(data.get('price') or 0),
-        current_sequence=seq
-    )
-    db.session.add(new_camp)
-    db.session.commit()
-    return jsonify({'success': True})
+        new_camp = Campaign(
+            domain_id=new_dom.id, status=status,
+            start_date=datetime.utcnow(), current_price=int(data.get('price') or 0),
+            current_sequence=seq
+        )
+        db.session.add(new_camp)
+        db.session.commit()
+        return jsonify({'success': True})
+    except ExpiryDateWarningRequired as exc:
+        db.session.rollback()
+        return _expiry_warning_response(exc)
+    except (KeyError, TypeError, ValueError) as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        return jsonify({'error': 'Unable to add domain.'}), 500
 
 @bp.route('/domains/<int:id>/email-accounts', methods=['GET'])
 def get_domain_email_accounts(id):
@@ -1571,23 +1755,76 @@ def get_domain_email_accounts(id):
 
 @bp.route('/domains/<int:id>', methods=['PUT'])
 def edit_domain(id):
-    from app.models.models import Domain, Campaign, CampaignStatus
-    data = request.json
-    dom = Domain.query.get_or_404(id)
-    dom.domain_name = data.get('domain', dom.domain_name)
-    if data.get('expiry'):
-        dom.expiry_date = datetime.strptime(data['expiry'], '%Y-%m-%d').date()
+    from app.models.models import Domain
+    from app.services.expired_historical_service import correct_expired_domain_expiry
+    data = request.get_json(silent=True) or {}
+    dom = db.session.get(Domain, id)
+    if dom is None:
+        return jsonify({'error': 'Domain not found.'}), 404
+    try:
+        if 'domain' in data:
+            domain_name = str(data.get('domain') or '').strip()
+            if not domain_name:
+                raise ValueError('Domain name is required.')
+            duplicate = Domain.query.filter(
+                Domain.domain_name == domain_name,
+                Domain.id != id,
+            ).first()
+            if duplicate:
+                return jsonify({'error': 'Domain exists'}), 400
+            dom.domain_name = domain_name
+        if 'expiry' in data:
+            expiry_date = _parse_domain_expiry(data.get('expiry'))
+            require_expiry_warning_confirmation(
+                expiry_date,
+                confirmed=data.get('expiry_warning_confirmed') is True,
+            )
+            if expiry_date is not None and str(dom.status or '').upper() != 'SOLD':
+                if str(dom.status or '').upper() == 'EXPIRED' or (
+                    dom.expiry_date is not None and dom.expiry_date < get_business_today()
+                ):
+                    result = correct_expired_domain_expiry(id, expiry_date)
+                    return jsonify({'success': True, **result})
+            dom.expiry_date = expiry_date
         db.session.commit()
         return jsonify({'success': True})
+    except ExpiryDateWarningRequired as exc:
+        db.session.rollback()
+        return _expiry_warning_response(exc)
+    except (TypeError, ValueError) as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        return jsonify({'error': 'Unable to update domain.'}), 500
 
 @bp.route('/domains/<int:id>', methods=['DELETE'])
 def delete_domain(id):
     from sqlalchemy.exc import SQLAlchemyError
     from app.models.models import Domain
+    from app.services.expired_historical_service import (
+        DELETE_CONFIRMATION_REQUIRED,
+        domain_deletion_summary,
+    )
 
     dom = Domain.query.get(id)
     if dom is None:
         return jsonify({'error': 'Domain not found.'}), 404
+
+    data = request.get_json(silent=True) or {}
+    if set(data) - {'confirmation', 'typed_domain_name'}:
+        return jsonify({'error': 'Deletion data contains an unsupported field.'}), 400
+    if data.get('confirmation') != DELETE_CONFIRMATION_REQUIRED:
+        return jsonify({'error': 'Explicit deletion confirmation is required.'}), 400
+
+    if str(dom.status or '').upper() == 'SOLD':
+        return jsonify({'error': 'Sold domains cannot be deleted through this workflow.'}), 409
+    summary = domain_deletion_summary(dom)
+    if summary['requires_name_confirmation']:
+        if (data.get('typed_domain_name') or '').strip().casefold() != dom.domain_name.strip().casefold():
+            return jsonify({
+                'error': 'Type the exact domain name to confirm deletion of its campaign history.'
+            }), 400
 
     try:
         db.session.delete(dom)
@@ -1699,8 +1936,14 @@ def final_import_domains():
                 item['email_usage_codes'] = item['email_usage_records'][selected]['email_usage_codes']
         mapping = build_campaign_mapping_preview(campaign_history_csv, matching, Domain.query.all(), Campaign.query.all(), CampaignHistory.query.all())
         eligibility = build_import_eligibility(mapping, matching, selections)
-        results = persist_ready_import(eligibility)
+        results = persist_ready_import(
+            eligibility,
+            expiry_warning_confirmed=request.form.get('expiry_warning_confirmed') == '1',
+        )
         return jsonify({'success': True, 'results': results, 'eligibility': eligibility})
+    except ExpiryDateWarningRequired as exc:
+        db.session.rollback()
+        return _expiry_warning_response(exc)
     except (UnicodeDecodeError, csv.Error, ValueError) as exc:
         return jsonify({'success': False, 'error': str(exc)}), 400
 
@@ -1789,11 +2032,19 @@ def update_campaign_history(id):
 def bulk_edit_domains():
     from app.models.models import Domain, Campaign, CampaignStatus, CampaignHistory
 
-    data = request.json
+    data = request.get_json(silent=True) or {}
     ids = data.get('ids', [])
     updates = data.get('updates', {})
 
     try:
+        expiry_date = None
+        if 'expiry' in updates and updates['expiry']:
+            expiry_date = _parse_domain_expiry(updates['expiry'])
+            require_expiry_warning_confirmation(
+                expiry_date,
+                confirmed=data.get('expiry_warning_confirmed') is True,
+            )
+
         # Pre-validate sequence-history requirement for ALL selected domains
         # before making any changes, so we can name every offending domain
         # and avoid partial/silent failures.
@@ -1844,11 +2095,17 @@ def bulk_edit_domains():
                 camp.last_action = updates['lastAction']
 
             # Update Domain fields
-            if 'expiry' in updates and updates['expiry']:
-                dom.expiry_date = datetime.strptime(updates['expiry'], '%Y-%m-%d').date()
+            if expiry_date is not None:
+                dom.expiry_date = expiry_date
             camp.updated_at = datetime.utcnow()
         db.session.commit()
         return jsonify({'success': True})
+    except ExpiryDateWarningRequired as exc:
+        db.session.rollback()
+        return _expiry_warning_response(exc)
+    except (TypeError, ValueError) as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
