@@ -37,6 +37,19 @@
   --z-modal: 1000;
   --z-dropdown: 500;
   --z-side-panel: 900;
+  --density-body-size: 0.8125rem;
+  --density-body-line: 1.35;
+  --density-table-size: 0.75rem;
+  --density-table-line: 1.3;
+  --density-table-header-size: 0.6875rem;
+  --density-cell-y: 0.25rem;
+  --density-cell-x: 0.375rem;
+  --density-control-height: 1.75rem;
+  --density-control-height-touch: 2.25rem;
+  --density-sidebar-width: 196px;
+  --control-height: var(--density-control-height);
+  --control-height-compact: 1.625rem;
+  --sidebar-width: var(--density-sidebar-width);
 }
 
 /* 2. Reset and base */
@@ -56,8 +69,8 @@ body {
   background: var(--color-page);
   color: var(--color-text);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 0.9375rem;
-  line-height: 1.5;
+  font-size: var(--density-body-size);
+  line-height: var(--density-body-line);
 }
 
 a {
@@ -1086,15 +1099,134 @@ td:last-child {
 .today-board-toolbar-actions { margin-left: auto; }
 .today-board-toolbar [hidden] { display: none; }
 .today-board-toolbar #today-board-status { color: var(--color-muted-text); font-size: 0.875rem; }
-#todays-campaigns-table { min-width: 760px; }
-#todays-campaigns-table th:first-child,
-#todays-campaigns-table td:first-child,
-#todays-campaigns-table .today-board-select-cell { width: 3.5rem; text-align: center; }
-#todays-campaigns-table .today-board-select { min-height: auto; }
-#todays-campaigns-table th:nth-child(4),
-#todays-campaigns-table td:nth-child(4) { min-width: 12rem; }
-#todays-campaigns-table .today-board-done-checkbox { min-height: auto; }
-#todays-campaigns-table .today-board-domain { overflow-wrap: normal; white-space: nowrap; }
+#todays-campaigns > h2 { margin-bottom: 0.5rem; font-size: 1.125rem; }
+#todays-campaigns .today-board-toolbar { gap: var(--space-1); margin-bottom: var(--space-2); }
+#todays-campaigns .today-board-reorder-controls,
+#todays-campaigns .today-board-toolbar-actions { gap: var(--space-1); }
+#todays-campaigns .today-board-toolbar .btn-compact {
+  min-height: 1.75rem;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+}
+#todays-campaigns .today-board-set-date-control { gap: 0.2rem; font-size: 0.72rem; }
+#todays-campaigns .today-board-set-date-control input {
+  width: 7rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.3rem;
+  font-size: 0.72rem;
+}
+#todays-campaigns .table-container { width: fit-content; max-width: 100%; }
+#todays-campaigns-table {
+  position: relative;
+  width: 1040px;
+  max-width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  font-size: 0.6875rem;
+  line-height: 1.15;
+}
+#todays-campaigns-table col.today-board-col-reorder { width: 3%; }
+#todays-campaigns-table col.today-board-col-select { width: 2.8%; }
+#todays-campaigns-table col.today-board-col-done { width: 2.8%; }
+#todays-campaigns-table col.today-board-col-domain { width: 18%; }
+#todays-campaigns-table col.today-board-col-status { width: 5%; }
+#todays-campaigns-table col.today-board-col-sequence { width: 3.5%; }
+#todays-campaigns-table col.today-board-col-current-price { width: 6%; }
+#todays-campaigns-table col.today-board-col-new-price { width: 6.5%; }
+#todays-campaigns-table col.today-board-col-action-date { width: 10%; }
+#todays-campaigns-table col.today-board-col-action { width: 4.5%; }
+#todays-campaigns-table col.today-board-col-email { width: 23%; }
+#todays-campaigns-table col.today-board-col-shared-email { width: 5.5%; }
+#todays-campaigns-table col.today-board-col-actions { width: 9.4%; }
+#todays-campaigns-table th,
+#todays-campaigns-table td {
+  padding: 0.1rem 0.25rem;
+  line-height: 1.15;
+}
+#todays-campaigns-table th {
+  font-size: 0.625rem;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+#todays-campaigns-table .dashboard-sort-button {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 0.15rem;
+  white-space: nowrap;
+}
+#todays-campaigns-table [data-sort-indicator] {
+  display: inline-block;
+  flex: 0 0 auto;
+  font-size: 0.65rem;
+  line-height: 1;
+}
+.today-board-column-icon {
+  display: inline-block;
+  color: var(--color-muted-text);
+  cursor: help;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+}
+#todays-campaigns-table .today-board-drag-cell,
+#todays-campaigns-table .today-board-select-cell,
+#todays-campaigns-table .today-board-done-cell,
+#todays-campaigns-table .today-board-sequence-cell,
+#todays-campaigns-table .today-board-action-cell {
+  text-align: center;
+}
+#todays-campaigns-table .today-board-status-cell,
+#todays-campaigns-table .today-board-sequence-cell,
+#todays-campaigns-table .today-board-current-price-cell,
+#todays-campaigns-table .today-board-action-cell,
+#todays-campaigns-table .today-board-shared-email-cell {
+  white-space: nowrap;
+}
+#todays-campaigns-table .today-board-status-badge {
+  min-width: 1rem;
+  font-size: 0.6875rem;
+  line-height: 1;
+}
+#todays-campaigns-table .today-board-domain {
+  display: inline;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+#todays-campaigns-table .today-board-email-cell,
+#todays-campaigns-table .today-board-shared-email-cell {
+  padding-block: 0.3rem;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+}
+#todays-campaigns-table .today-board-email-code {
+  white-space: nowrap;
+}
+#todays-campaigns-table .today-board-shared-email-summary {
+  display: inline-flex;
+  min-width: 1.1rem;
+  min-height: 1.1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.05rem 0.2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-muted-text);
+  font-size: 0.625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: help;
+}
+#todays-campaigns-table .today-board-select,
+#todays-campaigns-table .today-board-done-checkbox {
+  width: 0.8rem;
+  height: 0.8rem;
+  min-height: 0;
+  margin: 0;
+}
 #todays-campaigns-table .today-board-done { color: var(--color-muted-text); }
 #todays-campaigns-table .today-board-done td:nth-child(n+4):nth-child(-n+9) {
   color: var(--color-muted-text);
@@ -1106,19 +1238,167 @@ td:last-child {
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
-.today-board-drag-cell { width: 3rem; text-align: center; }
+.today-board-new-price-cell,
+.today-board-action-date-cell,
+.today-board-action-cell {
+  min-width: 0;
+  white-space: nowrap;
+}
+#todays-campaigns-table .today-board-new-price,
+#todays-campaigns-table .today-board-action-date {
+  width: 100%;
+  min-width: 0;
+  height: 1.4rem;
+  min-height: 1.4rem;
+  padding: 0.05rem 0.2rem;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+#todays-campaigns-table .today-board-new-price {
+  width: 100%;
+}
+#todays-campaigns-table .today-board-new-price[aria-invalid="true"],
+#todays-campaigns-table .today-board-action-date[aria-invalid="true"] {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 2px rgba(176, 0, 32, 0.12);
+}
+.today-board-action-hint {
+  display: inline-flex;
+  min-width: 1.8rem;
+  min-height: 1.2rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.08rem 0.25rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.today-board-action-label {
+  color: var(--color-primary);
+  background: rgba(106, 167, 216, 0.12);
+}
+.today-board-action-error {
+  color: var(--color-danger);
+  background: rgba(176, 0, 32, 0.08);
+}
+.today-board-toolbar-actions .today-board-set-date-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-muted-text);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.today-board-set-date-control input {
+  width: 8.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+#today-board-review-save {
+  font-variant-numeric: tabular-nums;
+}
+#today-board-review-save span {
+  display: inline-flex;
+  min-width: 1.1em;
+  justify-content: center;
+}
+#todays-campaigns-table .today-board-save {
+  min-width: 0;
+  min-height: 1.3rem;
+  padding: 0.05rem 0.18rem;
+  font-size: 0.625rem;
+}
+#todays-campaigns-table .today-board-save-status {
+  color: var(--color-muted-text);
+  font-size: 0.65rem;
+}
+.today-board-activity-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgba(20, 27, 35, 0.46);
+}
+.today-board-activity-modal[hidden] { display: none; }
+.today-board-activity-dialog {
+  width: min(94vw, 900px);
+  max-height: min(86vh, 680px);
+  overflow: hidden;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface, #fff);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
+}
+.today-board-activity-header,
+.today-board-activity-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.today-board-activity-header h2 { margin: 0; }
+.today-board-activity-message {
+  min-height: 1.25em;
+  margin: var(--space-1) 0 0;
+  color: var(--color-muted-text);
+}
+.today-board-activity-preview-wrap {
+  max-height: 52vh;
+  margin-top: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.today-board-activity-preview {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+}
+.today-board-activity-preview th,
+.today-board-activity-preview td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+.today-board-activity-preview tbody tr:last-child td { border-bottom: 0; }
+.today-board-preview-row-ready { color: var(--color-success); }
+.today-board-preview-row-error { color: var(--color-danger); }
+.today-board-preview-ready,
+.today-board-preview-error { white-space: normal; }
+.today-board-activity-footer {
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.today-board-drag-cell { width: auto; text-align: center; }
 #todays-campaigns-table .today-board-drag-handle {
   display: inline-flex;
   border: 0;
   background: transparent;
   padding: 0;
-  min-width: 2rem;
-  min-height: 2rem;
+  min-width: 1.2rem;
+  min-height: 1.2rem;
   align-items: center;
   justify-content: center;
   color: var(--color-muted-text);
   cursor: grab;
-  font-size: 1.25rem;
+  font-size: 1rem;
   font-weight: 700;
   touch-action: none;
   user-select: none;
@@ -1160,7 +1440,6 @@ td:last-child {
   white-space: nowrap;
 }
 #todays-campaigns-table .today-board-actions-cell {
-  width: 5.5rem;
   text-align: center;
   white-space: nowrap;
 }
@@ -1168,23 +1447,35 @@ td:last-child {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
+  gap: 0.12rem;
 }
 #todays-campaigns-table .today-board-unreserve,
 #todays-campaigns-table .today-board-remove {
-  min-width: 2rem;
-  min-height: 2rem;
-  padding: 0.2rem 0.45rem;
+  width: 1.3rem;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  padding: 0;
   line-height: 1;
 }
 #todays-campaigns-table .today-board-unreserve {
   color: var(--color-primary);
-  font-size: 1.05rem;
+  font-size: 0.8rem;
 }
 #todays-campaigns-table .today-board-remove {
   color: var(--color-danger);
-  font-size: 1.2rem;
+  font-size: 0.9rem;
 }
+
+@media (max-width: 1100px) {
+  #todays-campaigns .table-container { width: 100%; }
+  #todays-campaigns-table {
+    width: 980px;
+    max-width: none;
+    min-width: 980px;
+  }
+}
+
 .today-board-row.today-board-done td { background: #f6f7f8; }
 
 .dashboard-metric-column {
@@ -1348,7 +1639,8 @@ td:last-child {
 body:has(.modal[style*="display: block"])::before,
 body:has(.modal[style*="display: flex"])::before,
 body:has(#quick-update-modal:not([hidden]))::before,
-body:has(#expired-domain-management-modal:not([hidden]))::before {
+body:has(#expired-domain-management-modal:not([hidden]))::before,
+body:has(#today-board-activity-modal:not([hidden]))::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -1359,7 +1651,8 @@ body:has(#expired-domain-management-modal:not([hidden]))::before {
 body:has(.modal[style*="display: block"]),
 body:has(.modal[style*="display: flex"]),
 body:has(#quick-update-modal:not([hidden])),
-body:has(#expired-domain-management-modal:not([hidden])) {
+body:has(#expired-domain-management-modal:not([hidden])),
+body:has(#today-board-activity-modal:not([hidden])) {
   overflow: hidden;
 }
 
@@ -2582,4 +2875,823 @@ tr[draggable="true"]:active { cursor: grabbing; }
   .settings-danger-setting {
     padding-left: var(--space-3);
   }
+}
+
+/* Batch 4: shared compact density system
+   This layer intentionally follows the page-specific rules above so shared
+   density decisions are visible and predictable in the cascade. */
+:root {
+  --ui-panel-padding: 0.75rem;
+  --ui-section-gap: 1rem;
+  --ui-control-radius: var(--radius-sm);
+}
+
+@media (min-width: 761px) {
+  .app-shell {
+    grid-template-columns: var(--density-sidebar-width) minmax(0, 1fr);
+  }
+
+  .app-sidebar {
+    width: var(--density-sidebar-width);
+  }
+}
+
+@media (min-width: 761px) and (max-width: 960px) {
+  .app-shell {
+    grid-template-columns: var(--density-sidebar-width) minmax(0, 1fr);
+  }
+}
+
+.app-sidebar {
+  padding: 0.875rem 0.625rem;
+}
+
+.app-brand {
+  min-height: 2rem;
+  margin-bottom: 1rem;
+}
+
+.app-brand-mark {
+  flex-basis: 2rem;
+  width: 2rem;
+  height: 2rem;
+}
+
+.app-sidebar-nav a {
+  padding: 0.375rem 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.app-content {
+  padding: 1.25rem 1rem 2rem;
+}
+
+h1 {
+  font-size: 1.375rem;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.0625rem;
+  line-height: 1.25;
+}
+
+h3 { font-size: 0.9375rem; }
+h4 { font-size: 0.875rem; }
+
+p { margin-bottom: 0.625rem; }
+
+.page-header p,
+.settings-section-header p,
+.settings-helper,
+.email-code-search-heading p {
+  font-size: 0.8125rem;
+}
+
+.overview-cards {
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.dashboard .overview-cards .card,
+.card {
+  padding: 0.625rem 0.75rem;
+}
+
+.suggested-work,
+#todays-campaigns,
+#reservation-board,
+.dashboard .suggested-work,
+.dashboard #todays-campaigns,
+.dashboard #reservation-board {
+  margin-top: 1rem;
+}
+
+.accordion { margin-bottom: 0.375rem; }
+
+.accordion-header { min-height: 2rem; }
+
+.accordion-header > .accordion-toggle,
+.accordion > button {
+  min-height: 2rem;
+  padding: 0.375rem 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.dashboard-section-drag-handle {
+  flex-basis: 1.625rem;
+  width: 1.625rem;
+  min-width: 1.625rem;
+  min-height: 1.625rem;
+  margin-left: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.content { padding: 0.625rem; }
+
+.btn,
+button {
+  min-height: var(--density-control-height);
+  padding: 0.25rem 0.5rem;
+  line-height: 1.2;
+}
+
+.btn-compact {
+  min-height: var(--control-height-compact);
+  padding: 0.1875rem 0.4375rem;
+  font-size: 0.75rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: var(--density-control-height);
+  padding: 0.25rem 0.4375rem;
+}
+
+.action-bar {
+  gap: 0.375rem 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.625rem;
+}
+
+.domain-toolbar-actions,
+.team-domains-actions,
+.team-domain-filters,
+.expired-historical-toolbar {
+  gap: 0.5rem;
+}
+
+.domain-toolbar-menu-item {
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+table {
+  font-size: var(--density-table-size);
+  line-height: var(--density-table-line);
+}
+
+th,
+td {
+  padding: var(--density-cell-y) var(--density-cell-x);
+  line-height: var(--density-table-line);
+}
+
+th {
+  font-size: var(--density-table-header-size);
+  line-height: 1.2;
+}
+
+.dashboard-suggested-table {
+  width: fit-content;
+  min-width: min(100%, 36rem);
+  max-width: 100%;
+}
+
+.dashboard-suggested-table th,
+.dashboard-suggested-table td {
+  padding: 0.25rem 0.3125rem;
+}
+
+.dashboard-suggested-table .dashboard-domain-value {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.dashboard-suggested-table .compact-email-list {
+  font-size: 0.6875rem;
+  line-height: 1.25;
+}
+
+.dashboard-row-actions { gap: 0.125rem; }
+
+.dashboard-reservation-button {
+  width: 1.5rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  min-height: 1.5rem;
+}
+
+.email-account-picker {
+  gap: 0.25rem;
+  max-height: 10rem;
+  margin-top: 0.375rem;
+  padding: 0.375rem;
+}
+
+.email-picker-cell {
+  min-height: 1.75rem;
+  padding: 0.1875rem 0.375rem;
+  font-size: 0.75rem;
+}
+
+/* Content-driven application tables. Minimums preserve readable data while
+   avoiding full-width stretching when the content does not need it. */
+#domain-table {
+  width: max-content;
+  min-width: 60rem;
+  table-layout: fixed;
+}
+
+#domain-table th:nth-child(1),
+#domain-table td:nth-child(1) { width: 2rem; text-align: center; }
+#domain-table th:nth-child(2),
+#domain-table td:nth-child(2) { width: 12rem; }
+#domain-table th:nth-child(3),
+#domain-table td:nth-child(3),
+#domain-table th:nth-child(4),
+#domain-table td:nth-child(4) { width: 5rem; }
+#domain-table th:nth-child(5),
+#domain-table td:nth-child(5),
+#domain-table th:nth-child(8),
+#domain-table td:nth-child(8) { width: 5.25rem; }
+#domain-table th:nth-child(6),
+#domain-table td:nth-child(6) { width: 4.75rem; }
+#domain-table th:nth-child(7),
+#domain-table td:nth-child(7) { width: 4.75rem; }
+#domain-table th:nth-child(9),
+#domain-table td:nth-child(9) { width: 4.25rem; }
+#domain-table th:nth-child(10),
+#domain-table td:nth-child(10) { width: 6rem; }
+#domain-table th:nth-child(11),
+#domain-table td:nth-child(11) { width: 10rem; }
+#domain-table th,
+.team-domain-table th,
+.expired-historical-table th { white-space: nowrap; }
+#domain-table td:nth-child(2),
+#domain-table td:nth-child(11) {
+  overflow-wrap: break-word;
+  word-break: normal;
+  white-space: normal;
+}
+
+#email-table {
+  width: max-content;
+  min-width: 38rem;
+  table-layout: fixed;
+}
+
+#email-table th:nth-child(1),
+#email-table td:nth-child(1),
+#email-table th:nth-child(2),
+#email-table td:nth-child(2) { width: 2.75rem; text-align: center; }
+#email-table th:nth-child(3),
+#email-table td:nth-child(3) { width: 4.5rem; }
+#email-table th:nth-child(4),
+#email-table td:nth-child(4),
+#email-table th:nth-child(5),
+#email-table td:nth-child(5) { width: 4.25rem; }
+#email-table th:nth-child(6),
+#email-table td:nth-child(6) { width: 7rem; }
+#email-table th:nth-child(7),
+#email-table td:nth-child(7) { width: 8rem; }
+#email-table .drag-handle {
+  color: var(--color-muted-text);
+  font-size: 0.8rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.team-domain-panel,
+.expired-historical-panel {
+  margin-top: 0.75rem;
+  padding: var(--ui-panel-padding);
+}
+
+.team-domain-panel + .team-domain-panel,
+.expired-historical-panel + .expired-historical-panel {
+  margin-top: 1rem;
+}
+
+.team-domain-filters,
+.expired-historical-toolbar {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.team-domain-filters label,
+.team-domain-form label,
+.expired-historical-toolbar label {
+  font-size: 0.75rem;
+}
+
+.team-domain-table {
+  width: max-content;
+  min-width: 44rem;
+  table-layout: fixed;
+}
+
+.team-domain-table th,
+.team-domain-table td,
+.expired-historical-table th,
+.expired-historical-table td {
+  padding: 0.25rem 0.375rem;
+}
+
+.team-domain-table th,
+.expired-historical-table th {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.team-domain-table td small { font-size: 0.6875rem; }
+
+.team-domain-dialog-card {
+  padding: 1rem;
+}
+
+.team-domain-form {
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+#expired-domain-table {
+  width: 58rem;
+  min-width: 58rem;
+  table-layout: fixed;
+}
+
+#historical-domain-table {
+  width: 40rem;
+  min-width: 40rem;
+  table-layout: fixed;
+}
+
+#expired-domain-table th:nth-child(1),
+#expired-domain-table td:nth-child(1) { width: 3rem; text-align: center; }
+#expired-domain-table th:nth-child(2),
+#expired-domain-table td:nth-child(2) { width: 10.5rem; }
+#expired-domain-table th:nth-child(3),
+#expired-domain-table td:nth-child(3),
+#expired-domain-table th:nth-child(4),
+#expired-domain-table td:nth-child(4),
+#expired-domain-table th:nth-child(5),
+#expired-domain-table td:nth-child(5),
+#expired-domain-table th:nth-child(6),
+#expired-domain-table td:nth-child(6) { width: 5rem; }
+#expired-domain-table th:nth-child(7),
+#expired-domain-table td:nth-child(7) { width: 3.5rem; }
+#expired-domain-table th:nth-child(8),
+#expired-domain-table td:nth-child(8) { width: 8rem; }
+#expired-domain-table th:nth-child(9),
+#expired-domain-table td:nth-child(9) { width: 4.5rem; }
+#expired-domain-table th:nth-child(10),
+#expired-domain-table td:nth-child(10) { width: 8rem; }
+
+#expired-domain-table td:nth-child(2),
+#expired-domain-table td:nth-child(8),
+#historical-domain-table td:nth-child(1),
+#historical-domain-table td:nth-child(3) {
+  overflow-wrap: break-word;
+  word-break: normal;
+  white-space: normal;
+}
+
+.expired-domain-action-group,
+.team-domain-row-actions { gap: 0.25rem; }
+
+.settings-management > .settings-grid { gap: 0.75rem; }
+
+.settings-section-header { padding: 0.625rem 0.75rem; }
+
+.settings-section-header h2 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+}
+
+.settings-section-content { padding: 0.75rem; }
+
+.settings-subgrid,
+.settings-lifecycle-grid,
+.settings-backup-grid { gap: 0.75rem; }
+
+.settings-setting h3 {
+  margin-bottom: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.settings-timezone {
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.settings-edit-panel {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+}
+
+.settings-field-list {
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+
+.settings-field-row,
+.settings-option-row { gap: 0.5rem; }
+
+.settings-field-row > label,
+.settings-current-value,
+.settings-status,
+.settings-preview { font-size: 0.75rem; }
+
+.settings-actions { margin-top: 0.75rem; }
+
+.settings-subsection-divider {
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+
+.settings-restore-form {
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.resting-rules-grid {
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.resting-rule { padding: 0.625rem; }
+
+.settings-rule-heading { margin-bottom: 0.5rem; }
+
+.settings-rule-heading small,
+.settings-rule-control > label:not(.settings-choice),
+.settings-inline-field { font-size: 0.75rem; }
+
+.settings-backup-summary {
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.modal { padding: 0.75rem; }
+
+.modal-header { margin-bottom: 0.75rem; }
+
+.modal-footer {
+  margin-top: 0.75rem;
+  padding-top: 0.625rem;
+}
+
+#action-modal,
+#quick-update-modal { padding: 0.75rem; }
+
+#action-modal .action-mode-tabs,
+#action-modal .action-form,
+#action-modal .action-form-grid { gap: 0.5rem; }
+
+#action-modal .action-mode-tabs {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+#action-modal .action-modal-footer,
+.quick-update-footer,
+.expired-domain-management-actions {
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#action-modal .action-price-section { padding: 0.625rem; }
+
+.quick-update-preview-table th,
+.quick-update-preview-table td,
+.today-board-activity-preview th,
+.today-board-activity-preview td { padding: 0.25rem 0.375rem; }
+
+.today-board-activity-dialog { padding: 0.75rem; }
+
+.today-board-activity-preview-wrap { margin-top: 0.75rem; }
+
+.today-board-activity-footer {
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#side-panel { padding: 1rem; }
+
+.history-table-wrap {
+  max-height: 25rem;
+  overflow-y: auto;
+}
+
+.history-table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.bulk-import-file-group { margin-bottom: 0.75rem; }
+
+.bulk-import-file-name {
+  margin-top: 0.25rem;
+  color: var(--color-muted-text);
+}
+
+.bulk-import-error {
+  margin-bottom: 0.75rem;
+  color: var(--color-danger);
+  white-space: pre-line;
+}
+
+.bulk-import-review-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0.625rem;
+  overflow-y: auto;
+}
+
+.bulk-import-review,
+.bulk-import-mapping-preview,
+.bulk-import-eligibility { margin-bottom: 0.75rem; }
+
+.bulk-import-validation,
+.bulk-import-matched-details { margin-top: 0.625rem; }
+
+.bulk-import-modal-footer {
+  flex: 0 0 auto;
+  padding-top: 0.5rem;
+}
+
+.bulk-import-confirmation {
+  margin-bottom: 0.5rem;
+  padding: 0.625rem;
+}
+
+.bulk-import-result,
+.bulk-import-blocked-reason { margin-bottom: 0.5rem; }
+
+.bulk-import-blocked-reason { color: var(--color-danger); }
+
+.bulk-account-codes {
+  width: 100%;
+}
+
+.bulk-add-preview {
+  margin-top: 0.75rem;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 760px) {
+  .app-content { padding: 1rem 0.75rem 1.5rem; }
+
+  .app-sidebar-nav a {
+    min-height: 2.25rem;
+    padding: 0.375rem 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .app-content .btn:not(.btn-compact),
+  .app-content .modal button:not(.modal-close),
+  .app-content .team-domain-dialog button,
+  .app-content .settings-management button { min-height: var(--density-control-height-touch); }
+
+  .app-content input:not([type="checkbox"]):not([type="radio"]),
+  .app-content select { min-height: var(--density-control-height-touch); }
+
+  .app-content .btn-compact { min-height: 2rem; }
+
+  .table-container .btn-compact,
+  .table-scroll .btn-compact { min-height: 1.75rem; }
+
+  .settings-section-header,
+  .settings-section-content { padding-inline: 0.75rem; }
+}
+
+/* Final horizontal alignment refinement.
+   Full-width table frames keep each operational section aligned while
+   auto-layout and compact hints keep low-information columns restrained. */
+.dashboard .suggested-work .table-container,
+.dashboard #todays-campaigns .table-container {
+  width: 100%;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table {
+  width: 100%;
+  max-width: none;
+  table-layout: auto;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table th,
+.dashboard .suggested-work .dashboard-suggested-table td {
+  width: auto !important;
+  min-width: 0;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-domain-cell {
+  width: 14rem !important;
+  min-width: 10rem;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-email-cell {
+  width: 18rem !important;
+  min-width: 12rem;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-status-cell {
+  width: 3.5rem !important;
+  min-width: 3rem;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-metric-column {
+  width: 4.5rem !important;
+  min-width: 3.5rem;
+  white-space: nowrap;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-price-cell {
+  width: 16rem !important;
+  min-width: 10rem;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-reservation-cell,
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-actions-cell {
+  width: 6rem !important;
+  min-width: 5.25rem;
+}
+
+.dashboard .suggested-work .dashboard-suggested-table .dashboard-rest-cell {
+  width: 3rem !important;
+  min-width: 2.5rem;
+}
+
+@media (min-width: 1101px) {
+  #todays-campaigns-table {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  #todays-campaigns-table col {
+    width: auto !important;
+  }
+
+  #todays-campaigns-table col.today-board-col-reorder,
+  #todays-campaigns-table col.today-board-col-select { width: 1.75rem !important; }
+
+  #todays-campaigns-table col.today-board-col-done { width: 2rem !important; }
+  #todays-campaigns-table col.today-board-col-domain { width: 14rem !important; }
+  #todays-campaigns-table col.today-board-col-status { width: 3rem !important; }
+  #todays-campaigns-table col.today-board-col-sequence { width: 3rem !important; }
+  #todays-campaigns-table col.today-board-col-current-price { width: 4.5rem !important; }
+  #todays-campaigns-table col.today-board-col-new-price { width: 5.5rem !important; }
+  #todays-campaigns-table col.today-board-col-action-date { width: 7rem !important; }
+  #todays-campaigns-table col.today-board-col-action { width: 3rem !important; }
+  #todays-campaigns-table col.today-board-col-email { width: 14rem !important; }
+  #todays-campaigns-table col.today-board-col-shared-email { width: 5.5rem !important; }
+  #todays-campaigns-table col.today-board-col-actions { width: 7rem !important; }
+}
+
+/* Other page tables use their own content-specific column rules, but their
+   outer edges should still meet the panel at normal desktop widths. */
+@media (min-width: 1101px) {
+  #domain-table,
+  #email-table,
+  .team-domain-table,
+  #expired-domain-table,
+  #historical-domain-table {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    table-layout: auto;
+  }
+}
+
+/* Reservation Board: compact neutral cards with a status accent. */
+:root {
+  --reservation-board-card-height: 44px;
+  --reservation-board-card-width: 96px;
+  --reservation-board-card-gap: 4px;
+}
+
+#email-accounts-list.grid-board {
+  grid-template-columns: repeat(auto-fill, minmax(85px, var(--reservation-board-card-width)));
+  grid-auto-rows: var(--reservation-board-card-height);
+  align-items: stretch;
+  justify-content: start;
+  gap: var(--reservation-board-card-gap);
+}
+
+#email-accounts-list.grid-board .acc-item {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: var(--reservation-board-card-width);
+  height: var(--reservation-board-card-height);
+  min-height: var(--reservation-board-card-height);
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 4px 5px;
+  border: 1px solid var(--color-border);
+  border-top-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 9px;
+  line-height: 1.1;
+  text-align: left;
+}
+
+#email-accounts-list.grid-board .acc-item.available,
+#email-accounts-list.grid-board .acc-item.reserved,
+#email-accounts-list.grid-board .acc-item.used,
+#email-accounts-list.grid-board .acc-item.completed-today,
+#email-accounts-list.grid-board .acc-item.disabled {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+#email-accounts-list.grid-board .acc-item.available { border-top-color: var(--color-success); }
+#email-accounts-list.grid-board .acc-item.reserved { border-top-color: var(--color-warning); }
+#email-accounts-list.grid-board .acc-item.used,
+#email-accounts-list.grid-board .acc-item.completed-today { border-top-color: var(--color-muted-text); }
+#email-accounts-list.grid-board .acc-item.disabled { border-top-color: var(--color-danger); }
+
+#email-accounts-list.grid-board .reservation-board-header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+#email-accounts-list.grid-board .reservation-board-code {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#email-accounts-list.grid-board .reservation-board-meta {
+  display: block;
+  min-width: max-content;
+  margin: 0;
+  text-align: right;
+}
+
+#email-accounts-list.grid-board .reservation-board-count {
+  color: var(--color-muted-text);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 11px;
+  white-space: nowrap;
+}
+
+#email-accounts-list.grid-board .reservation-board-domains {
+  display: grid;
+  min-width: 0;
+  height: 11px;
+  max-height: 11px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: baseline;
+  gap: 3px;
+  margin: 0;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+}
+
+#email-accounts-list.grid-board .reservation-board-domain {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#email-accounts-list.grid-board .reservation-board-domain:not(.reservation-board-more) {
+  grid-column: 1;
+}
+
+#email-accounts-list.grid-board .reservation-board-domain:not(.reservation-board-more) ~ .reservation-board-domain:not(.reservation-board-more) {
+  display: none;
+}
+
+#email-accounts-list.grid-board .reservation-board-more {
+  grid-column: 2;
+  color: var(--color-muted-text);
+  overflow: visible;
+  text-overflow: clip;
+}
+
+#reservation-board .legend {
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 10px;
+}
+
+#reservation-board .legend-item {
+  gap: 3px;
 }

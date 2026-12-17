@@ -2,11 +2,11 @@ import pytest
 from app import create_app
 from app.models.models import db, Setting
 from app.services.settings_service import get_setting, update_reset_config
+from tests.test_config import TestConfig
 
 @pytest.fixture
 def app():
-    app = create_app()
-    app.config.update({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:"})
+    app = create_app(config_class=TestConfig)
     with app.app_context():
         db.create_all()
         # Ensure clean state for each test if somehow sqlite in-memory leaks,
@@ -73,4 +73,3 @@ def test_api_endpoints(client):
     # Test POST invalid
     response = client.post('/api/settings/reset-config', json={'timezone': 'Invalid', 'time': '09:00'})
     assert response.status_code == 400
-

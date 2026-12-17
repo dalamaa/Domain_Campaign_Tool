@@ -48,13 +48,13 @@
     <h3>Bulk Add Email Accounts</h3>
     <p>Paste one account code per line. Group and global order are derived from the existing account-ordering rules.</p>
     <label for="bulk-account-codes">Codes:</label><br>
-    <textarea id="bulk-account-codes" rows="10" style="width:100%;" placeholder="Z03&#10;T11&#10;N05"></textarea><br>
+    <textarea id="bulk-account-codes" class="bulk-account-codes" rows="10" placeholder="Z03&#10;T11&#10;N05"></textarea><br>
     <label for="bulk-account-enabled">New account state:</label>
     <select id="bulk-account-enabled">
       <option value="true">Enabled</option>
       <option value="false">Disabled</option>
     </select>
-    <div id="bulk-add-preview" style="margin-top:12px; white-space:pre-wrap;"></div>
+    <div id="bulk-add-preview" class="bulk-add-preview"></div>
     <button class="btn btn-secondary" type="button" onclick="previewBulkAdd()">Preview</button>
     <button class="btn btn-primary" type="button" id="confirm-bulk-add-btn" onclick="confirmBulkAdd()" disabled>Confirm Add</button>
     <button class="btn btn-secondary" type="button" onclick="closeBulkAddModal()">Cancel</button>

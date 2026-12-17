@@ -18,6 +18,7 @@ from app.services.bulk_import_service import is_valid_domain, normalize_domain
 from app.services.campaign_service import (
     PriceReductionValidationError,
     _parse_price_reduction_amount,
+    infer_follow_up_action_type,
     record_campaign_action,
 )
 from app.services.campaign_email_service import resolve_operational_email_codes
@@ -66,11 +67,7 @@ def _history_sequence(history):
 
 
 def _non_reduction_action_type(latest_sequence):
-    return (
-        ActionType.FIRST_FOLLOW_UP.value
-        if latest_sequence == 1
-        else ActionType.FOLLOW_UP.value
-    )
+    return infer_follow_up_action_type(latest_sequence).value
 
 
 def parse_quick_update_input(raw_input):

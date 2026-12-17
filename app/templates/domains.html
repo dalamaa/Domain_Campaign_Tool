@@ -121,8 +121,8 @@
   class="modal"
 >
   <h3 id="history-modal-domain">Campaign History</h3>
-  <div style="max-height: 400px; overflow-y: auto">
-    <table id="history-table" style="width: 100%">
+  <div class="history-table-wrap">
+    <table id="history-table" class="history-table">
       <thead>
         <tr>
           <th>Date</th>
@@ -356,7 +356,7 @@
   class="modal"
 >
   <h3>Bulk Import</h3>
-  <div style="margin-bottom: 16px;">
+  <div class="bulk-import-file-group">
     <label for="campaign-history-csv"><strong>Campaign History CSV</strong></label><br />
     <input
       type="file"
@@ -364,9 +364,9 @@
       accept=".csv,text/csv"
       onchange="handleBulkImportFileChange('campaignHistory', event)"
     />
-    <div id="campaign-history-csv-name" style="margin-top: 6px; color: #555;">No file selected</div>
+    <div id="campaign-history-csv-name" class="bulk-import-file-name">No file selected</div>
   </div>
-  <div style="margin-bottom: 16px;">
+  <div class="bulk-import-file-group">
     <label for="email-usage-csv"><strong>Email Usage CSV</strong></label><br />
     <input
       type="file"
@@ -374,14 +374,14 @@
       accept=".csv,text/csv"
       onchange="handleBulkImportFileChange('emailUsage', event)"
     />
-    <div id="email-usage-csv-name" style="margin-top: 6px; color: #555;">No file selected</div>
+    <div id="email-usage-csv-name" class="bulk-import-file-name">No file selected</div>
   </div>
-  <div id="bulk-import-error" style="color: #b00020; margin-bottom: 12px; white-space: pre-line;"></div>
-  <div style="flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-top: 10px;">
-    <div id="bulk-import-review" style="display: none; margin-bottom: 12px;">
+  <div id="bulk-import-error" class="bulk-import-error"></div>
+  <div class="bulk-import-review-scroll">
+    <div id="bulk-import-review" class="bulk-import-review" style="display: none;">
       <h4>Matching Review</h4>
       <div id="bulk-import-summary"></div>
-      <div id="bulk-import-validation" style="margin-top: 10px;">
+      <div id="bulk-import-validation" class="bulk-import-validation">
         <strong>Email Account Validation</strong>
         <div id="bulk-import-invalid"></div>
         <div id="bulk-import-conflicts"></div>
@@ -390,22 +390,22 @@
         <summary id="bulk-import-unmatched-summary">View unmatched domains</summary>
         <ul id="bulk-import-unmatched"></ul>
       </details>
-      <details style="margin-top: 10px;">
+      <details class="bulk-import-matched-details">
         <summary id="bulk-import-matched-summary">View matched domains</summary>
         <div id="bulk-import-matched"></div>
       </details>
     </div>
-    <div id="bulk-import-mapping-preview" style="display: none; margin-bottom: 12px;"></div>
-    <div id="bulk-import-eligibility" style="display: none; margin-bottom: 12px;"></div>
+    <div id="bulk-import-mapping-preview" class="bulk-import-mapping-preview" style="display: none;"></div>
+    <div id="bulk-import-eligibility" class="bulk-import-eligibility" style="display: none;"></div>
   </div>
-  <div style="flex: 0 0 auto; padding-top: 8px;">
-    <div id="bulk-import-confirmation" style="display:none; border:1px solid #ccc; padding:10px; margin-bottom:8px;">
+  <div class="bulk-import-modal-footer">
+    <div id="bulk-import-confirmation" class="bulk-import-confirmation" style="display:none;">
       <div id="bulk-import-confirmation-text"></div>
       <button class="btn btn-primary" id="bulk-import-confirm-btn" type="button">Import</button>
       <button class="btn btn-secondary" id="bulk-import-cancel-confirm-btn" type="button">Cancel</button>
     </div>
-    <div id="bulk-import-result" style="display:none; margin-bottom:8px;"></div>
-    <div id="bulk-import-blocked-reason" style="color: #b00020; margin-bottom: 8px;"></div>
+    <div id="bulk-import-result" class="bulk-import-result" style="display:none;"></div>
+    <div id="bulk-import-blocked-reason" class="bulk-import-blocked-reason"></div>
     <button class="btn btn-primary" id="bulk-import-continue-btn" type="button" onclick="submitBulkImport()" disabled>
       Review matching
     </button>
