@@ -105,22 +105,46 @@
         <span id="today-board-status" role="status" aria-live="polite"></span>
       </div>
       <div class="today-board-toolbar-actions">
+        <label class="today-board-set-date-control" for="today-board-all-date">
+          <span>Set blank dates</span>
+          <input id="today-board-all-date" type="date" aria-label="Date to apply to blank Today Board dates">
+        </label>
+        <button class="btn btn-secondary btn-compact" id="today-board-set-all-dates" type="button">Set All Dates</button>
+        <button class="btn btn-primary btn-compact" id="today-board-review-save" type="button" disabled>Review &amp; Save <span id="today-board-draft-count">0</span></button>
         <button class="btn btn-secondary btn-compact" id="today-board-reset" type="button">Reset Today Board</button>
       </div>
     </div>
     <div class="table-container">
       <table id="todays-campaigns-table">
+      <colgroup>
+        <col class="today-board-col-reorder">
+        <col class="today-board-col-select">
+        <col class="today-board-col-done">
+        <col class="today-board-col-domain">
+        <col class="today-board-col-status">
+        <col class="today-board-col-sequence">
+        <col class="today-board-col-current-price">
+        <col class="today-board-col-new-price">
+        <col class="today-board-col-action-date">
+        <col class="today-board-col-action">
+        <col class="today-board-col-email">
+        <col class="today-board-col-shared-email">
+        <col class="today-board-col-actions">
+      </colgroup>
       <thead>
         <tr>
-          <th scope="col" class="today-board-drag-cell">Reorder</th>
-          <th scope="col" class="today-board-select-cell">Select</th>
-          <th scope="col">Done</th>
+          <th scope="col" class="today-board-drag-cell"><span class="today-board-column-icon" role="img" aria-label="Drag to reorder" title="Drag to reorder">⠿</span><span class="sr-only">Reorder</span></th>
+          <th scope="col" class="today-board-select-cell"><span class="today-board-column-icon" role="img" aria-label="Select campaign for reordering" title="Select campaign for reordering">○</span><span class="sr-only">Select</span></th>
+          <th scope="col" class="today-board-done-cell"><span class="today-board-column-icon" role="img" aria-label="Done" title="Done">✓</span><span class="sr-only">Done</span></th>
           <th scope="col" data-sort-column="domain"><button class="dashboard-sort-button" type="button" data-sort-key="domain" aria-label="Sort by Domain">Domain <span data-sort-indicator="domain">↕</span></button></th>
           <th scope="col" data-sort-column="status"><button class="dashboard-sort-button" type="button" data-sort-key="status" aria-label="Sort by Status">Status <span data-sort-indicator="status">↕</span></button></th>
-          <th scope="col" data-sort-column="sequence"><button class="dashboard-sort-button" type="button" data-sort-key="sequence" aria-label="Sort by Sequence">Sequence <span data-sort-indicator="sequence">↕</span></button></th>
-          <th scope="col" data-sort-column="current_price"><button class="dashboard-sort-button" type="button" data-sort-key="current_price" aria-label="Sort by Current Price">Current Price <span data-sort-indicator="current_price">↕</span></button></th>
-          <th scope="col" data-sort-column="emails"><button class="dashboard-sort-button" type="button" data-sort-key="emails" aria-label="Sort by Email">Email <span data-sort-indicator="emails">↕</span></button></th>
-          <th scope="col" data-sort-column="shared_emails"><button class="dashboard-sort-button" type="button" data-sort-key="shared_emails" aria-label="Sort by Shared Email">Shared Email <span data-sort-indicator="shared_emails">↕</span></button></th>
+          <th scope="col" data-sort-column="sequence"><button class="dashboard-sort-button" type="button" data-sort-key="sequence" aria-label="Sort by Sequence">Seq <span data-sort-indicator="sequence">↕</span></button></th>
+          <th scope="col" data-sort-column="current_price"><button class="dashboard-sort-button" type="button" data-sort-key="current_price" aria-label="Sort by Current Price" title="Current Price">Current <span data-sort-indicator="current_price">↕</span></button></th>
+          <th scope="col" title="New Price">New $</th>
+          <th scope="col" title="Action Date">Date</th>
+          <th scope="col" title="Action">Act.</th>
+          <th scope="col" data-sort-column="emails"><button class="dashboard-sort-button" type="button" data-sort-key="emails" aria-label="Sort by Email Used">Email Used <span data-sort-indicator="emails">↕</span></button></th>
+          <th scope="col" data-sort-column="shared_emails"><button class="dashboard-sort-button" type="button" data-sort-key="shared_emails" aria-label="Sort by Shared Email">Shared <span data-sort-indicator="shared_emails">↕</span></button></th>
           <th scope="col">Actions</th>
         </tr>
       </thead>
@@ -147,6 +171,36 @@
   <button class="btn btn-secondary" type="button" onclick="hideSidePanel()">Close</button>
   <div id="panel-content"></div>
 </div>
+<section id="today-board-activity-modal" class="today-board-activity-modal" hidden role="dialog" aria-modal="true" aria-labelledby="today-board-activity-title">
+  <div class="today-board-activity-dialog">
+    <div class="today-board-activity-header">
+      <div>
+        <h2 id="today-board-activity-title">Review campaign activity</h2>
+        <p id="today-board-activity-message" class="today-board-activity-message" role="status" aria-live="polite"></p>
+      </div>
+      <button class="btn btn-secondary btn-compact" id="today-board-activity-close" type="button">Cancel</button>
+    </div>
+    <div class="today-board-activity-preview-wrap">
+      <table class="today-board-activity-preview">
+        <thead>
+          <tr>
+            <th scope="col">Domain</th>
+            <th scope="col">Action</th>
+            <th scope="col">Date</th>
+            <th scope="col">Sequence</th>
+            <th scope="col">Price</th>
+            <th scope="col">Validation</th>
+          </tr>
+        </thead>
+        <tbody id="today-board-activity-preview-body"></tbody>
+      </table>
+    </div>
+    <div class="today-board-activity-footer">
+      <button class="btn btn-secondary" id="today-board-activity-cancel" type="button">Back / Cancel</button>
+      <button class="btn btn-primary" id="today-board-activity-confirm" type="button" disabled>Confirm Updates</button>
+    </div>
+  </div>
+</section>
 
 <script src="{{ url_for('static', filename='js/shared.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pages/dashboard.js') }}"></script>

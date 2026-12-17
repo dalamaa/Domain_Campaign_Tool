@@ -88,6 +88,10 @@ def _sync_entries(business_date, reservations_by_campaign):
 
 
 def _serialize_visible_entries(entries, reservations_by_campaign):
+    from app.services.today_board_activity_service import (
+        get_campaign_action_date_bounds,
+    )
+
     email_usage = {}
     for reservation in reservations_by_campaign.values():
         for link in reservation.email_links:
@@ -101,6 +105,7 @@ def _serialize_visible_entries(entries, reservations_by_campaign):
 
         email_codes = [link.email_code for link in reservation.email_links]
         campaign = reservation.campaign
+        action_date_min, action_date_max = get_campaign_action_date_bounds(campaign)
         rows.append({
             'board_entry_id': entry.id,
             'position': entry.position,
@@ -114,6 +119,10 @@ def _serialize_visible_entries(entries, reservations_by_campaign):
             'shared_emails': [
                 code for code in email_codes if email_usage.get(code, 0) > 1
             ],
+            'action_date_min': (
+                action_date_min.isoformat() if action_date_min else None
+            ),
+            'action_date_max': action_date_max.isoformat(),
         })
     return rows
 

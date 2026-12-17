@@ -97,7 +97,7 @@ def test_today_board_unreserve_is_compact_before_board_only_remove_and_reuses_de
     assert renderer.index("today-board-unreserve") < renderer.index("today-board-remove")
     assert ".today-board-unreserve" in click_handler
     assert "await unreserveTodayBoardEntry(unreserveButton)" in click_handler
-    assert "window.confirm(`Unreserve ${domain}? This will remove its current reservation and free the reserved email allocation.`)" in today_unreserve
+    assert "Unreserve ${domain}? This will remove its current reservation and free the reserved email allocation.${draftWarning}" in today_unreserve
     assert "await Promise.all([renderTodaysCampaigns(), updateReservationBoard()]);" in today_unreserve
     assert "Unreserve ${domain}? This will remove its current reservation and free the reserved email allocation." not in source.split(
         "async function removeTodayBoardEntry", 1
@@ -127,11 +127,12 @@ def test_today_board_drag_handle_preserves_done_remove_and_sort_interactions():
     )[0]
 
     assert '<tr class="today-board-row${doneClass}"' in renderer
-    assert 'draggable="true"' in renderer
+    assert 'draggable="true"' not in renderer
     assert 'class="today-board-drag-handle" tabindex="0"' in renderer
     assert 'class="today-board-drag-handle" draggable="true"' not in renderer
+    assert 'renderDashboardStatus(campaign.status)' in renderer
     assert "ArrowUp" in board and "ArrowDown" in board
-    assert 'table.addEventListener("pointerdown"' in board
+    assert 'table.addEventListener("pointerdown"' not in board
     assert 'table.addEventListener("dragstart"' in board
     assert 'table.addEventListener("dragover"' in board
     assert 'table.addEventListener("drop"' in board
@@ -146,8 +147,8 @@ def test_today_board_drag_handle_preserves_done_remove_and_sort_interactions():
     assert "calculateTodayBoardDropOrder(" in board
     assert "applyTodayBoardRowOrder(table, calculated.order)" in board
     assert "todayBoardDragState.lastOrder" in board
-    assert "row.draggable = !disabled" in source
-    assert "handle.draggable = false" in source
+    assert "row.draggable = false" in source
+    assert "handle.draggable = !disabled" in source
     assert '"/api/dashboard/todays-campaigns/reorder"' in persist
     assert 'table.addEventListener("change"' in board
     assert '.today-board-done-checkbox' in board
@@ -155,8 +156,13 @@ def test_today_board_drag_handle_preserves_done_remove_and_sort_interactions():
     assert "dashboardTableSortState.todays_campaigns" in board
     assert "fetch(" not in sort_function
     assert "today-board-custom-order" in source
-    assert template.index('class="today-board-drag-cell">Reorder') < template.index('>Select</th>')
-    assert template.index('>Select</th>') < template.index('>Done</th>')
+    assert 'title="Drag to reorder"' in template
+    assert 'aria-label="Select campaign for reordering"' in template
+    assert 'aria-label="Done"' in template
+    assert '>Seq <span data-sort-indicator="sequence">' in template
+    assert '>Email Used <span data-sort-indicator="emails">' in template
+    assert template.index('class="today-board-drag-cell"') < template.index('class="today-board-select-cell"')
+    assert template.index('class="today-board-select-cell"') < template.index('class="today-board-done-cell"')
     assert template.index('id="today-board-move-up"') < template.index('id="today-board-reset"')
     assert ".today-board-drag-preview" in styles
     assert ".today-board-drop-before" in styles
@@ -245,7 +251,7 @@ def test_today_board_reorder_controls_share_authoritative_path_and_guard_stale_f
     assert "selectedIndex === 0" in source
     assert "selectedIndex === rows.length - 1" in source
     assert 'status.textContent = "Column sort is temporary.' in source
-    assert "handle.draggable = false" in source
+    assert "handle.draggable = !disabled" in source
     assert "⠿" in render_function
     assert 'cache: "no-store"' in render_function
     assert "todayBoardRenderVersion" in render_function

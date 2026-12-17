@@ -14,6 +14,11 @@ let todayBoardReorderInProgress = false;
 let todayBoardRenderVersion = 0;
 let todayBoardDragPreview = null;
 let todayBoardDragState = null;
+const todayBoardDrafts = new Map();
+let todayBoardCsrfToken = null;
+let todayBoardActivityPreviewToken = null;
+let todayBoardActivityPreviewRows = [];
+let todayBoardActivityInProgress = false;
 
 function normalizeDashboardSectionOrder(order, availableSectionIds = null) {
   const knownSectionIds = Array.from(
@@ -418,8 +423,8 @@ function updateTodayBoardDragHandles(table) {
   rows.forEach((row) => {
     const handle = row.querySelector(".today-board-drag-handle");
     if (!handle) return;
-    row.draggable = !disabled;
-    handle.draggable = false;
+    row.draggable = false;
+    handle.draggable = !disabled;
     handle.disabled = disabled;
     handle.tabIndex = disabled ? -1 : 0;
     handle.setAttribute("aria-disabled", disabled ? "true" : "false");
@@ -572,23 +577,34 @@ function initializeTodayBoardTable() {
 
   setupDashboardSortableTable(table, "todays_campaigns", TODAY_BOARD_SORT_COLUMNS);
   table.addEventListener("change", async (event) => {
-    const checkbox = event.target.closest(".today-board-done-checkbox");
+    const checkbox = event.target?.closest?.(".today-board-done-checkbox");
     if (checkbox) await updateTodayBoardDone(checkbox);
-    if (event.target.closest(".today-board-select")) {
+    if (event.target?.closest?.(".today-board-select")) {
       updateTodayBoardMoveControls(table);
     }
+    const dateInput = event.target?.closest?.(".today-board-action-date");
+    if (dateInput) updateTodayBoardDraftFromRow(dateInput.closest("tr"));
+  });
+  table.addEventListener("input", (event) => {
+    const input = event.target?.closest?.(".today-board-new-price");
+    if (input) updateTodayBoardDraftFromRow(input.closest("tr"));
   });
   table.addEventListener("click", async (event) => {
-    const unreserveButton = event.target.closest(".today-board-unreserve");
+    const saveButton = event.target?.closest?.(".today-board-save");
+    if (saveButton) {
+      await saveTodayBoardRow(saveButton);
+      return;
+    }
+    const unreserveButton = event.target?.closest?.(".today-board-unreserve");
     if (unreserveButton) {
       await unreserveTodayBoardEntry(unreserveButton);
       return;
     }
-    const removeButton = event.target.closest(".today-board-remove");
+    const removeButton = event.target?.closest?.(".today-board-remove");
     if (removeButton) await removeTodayBoardEntry(removeButton);
   });
   table.addEventListener("keydown", async (event) => {
-    const handle = event.target.closest(".today-board-drag-handle");
+    const handle = event.target?.closest?.(".today-board-drag-handle");
     if (!handle || dashboardTableSortState.todays_campaigns) return;
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
@@ -598,32 +614,15 @@ function initializeTodayBoardTable() {
       event.key === "ArrowUp" ? -1 : 1,
     );
   });
-  table.addEventListener("pointerdown", (event) => {
-    const handle = event.target.closest(".today-board-drag-handle");
+  table.addEventListener("dragstart", (event) => {
+    const handle = event.target?.closest?.(".today-board-drag-handle");
     const row = handle?.closest("tr.today-board-row");
     if (
+      !row ||
       !handle ||
-      !row ||
       dashboardTableSortState.todays_campaigns ||
-      todayBoardReorderInProgress
-    ) return;
-    table.dataset.todayBoardDragArmed = row.dataset.campaignId;
-  });
-  table.addEventListener("pointerup", () => {
-    if (!table.querySelector("tr.today-board-dragging")) {
-      delete table.dataset.todayBoardDragArmed;
-    }
-  });
-  table.addEventListener("dragstart", (event) => {
-    const row = event.target.closest("tr.today-board-row");
-    const armedCampaignId = table.dataset.todayBoardDragArmed;
-    const handle = row?.querySelector(".today-board-drag-handle");
-    if (
-      !row ||
-      !armedCampaignId ||
-      row.dataset.campaignId !== armedCampaignId ||
-      dashboardTableSortState.todays_campaigns ||
-      todayBoardReorderInProgress
+      todayBoardReorderInProgress ||
+      handle.disabled
     ) {
       event.preventDefault();
       return;
@@ -656,7 +655,7 @@ function initializeTodayBoardTable() {
     event.stopPropagation();
   });
   table.addEventListener("dragover", (event) => {
-    const targetRow = event.target.closest("tbody tr.today-board-row");
+    const targetRow = event.target?.closest?.("tbody tr.today-board-row");
     const draggingRow = table.querySelector("tbody tr.today-board-dragging");
     if (
       !draggingRow ||
@@ -701,7 +700,7 @@ function initializeTodayBoardTable() {
     await persistTodayBoardOrder(campaignIds, campaignId);
   });
   table.addEventListener("dragend", (event) => {
-    const handle = event.target.closest(".today-board-drag-handle")
+    const handle = event.target?.closest?.(".today-board-drag-handle")
       || table.querySelector("tr.today-board-dragging .today-board-drag-handle");
     if (handle) handle.setAttribute("aria-grabbed", "false");
     table.querySelector("tbody tr.today-board-dragging")?.classList.remove("today-board-dragging");
@@ -730,17 +729,46 @@ function initializeTodayBoardTable() {
     "click",
     resetTodayBoard,
   );
+  document.getElementById("today-board-review-save")?.addEventListener(
+    "click",
+    reviewTodayBoardActivity,
+  );
+  document.getElementById("today-board-set-all-dates")?.addEventListener(
+    "click",
+    setAllTodayBoardDates,
+  );
+  document.getElementById("today-board-activity-close")?.addEventListener(
+    "click",
+    closeTodayBoardActivityModal,
+  );
+  document.getElementById("today-board-activity-cancel")?.addEventListener(
+    "click",
+    closeTodayBoardActivityModal,
+  );
+  document.getElementById("today-board-activity-confirm")?.addEventListener(
+    "click",
+    confirmTodayBoardActivity,
+  );
   return table;
 }
 
 async function postTodayBoardRequest(url, payload = {}) {
+  const csrfToken = await getTodayBoardCsrfToken();
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
     body: JSON.stringify(payload),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Today board update failed.");
+  if (!response.ok) {
+    const error = new Error(data.error || "Today board update failed.");
+    error.status = response.status;
+    error.preview = data.preview;
+    throw error;
+  }
   return data;
 }
 
@@ -784,6 +812,301 @@ async function moveTodayBoardCampaign(table, campaignId, offset) {
   );
 }
 
+function todayBoardDraftIsBlank(draft) {
+  return !draft || (!String(draft.price || "").trim() && !String(draft.action_date || "").trim());
+}
+
+function todayBoardPriceValue(value) {
+  const normalized = String(value ?? "").trim();
+  if (!/^\d+$/.test(normalized)) return null;
+  const price = Number(normalized);
+  return Number.isSafeInteger(price) && price > 0 ? price : null;
+}
+
+function renderTodayBoardActionHint(sequence, currentPrice, enteredPrice) {
+  const rawPrice = String(enteredPrice ?? "").trim();
+  if (!rawPrice) return "";
+  const price = todayBoardPriceValue(rawPrice);
+  if (price === null) {
+    return '<span class="today-board-action-error" title="Enter a positive whole-number price">Invalid</span>';
+  }
+  const current = Number(currentPrice);
+  if (price > current) {
+    return '<span class="today-board-action-error" title="New price must not be higher than the current price">Invalid</span>';
+  }
+  if (price < current) {
+    return '<span class="today-board-action-label" title="Price Reduction">PR</span>';
+  }
+  if (Number(sequence) === 1) {
+    return '<span class="today-board-action-label" title="First Follow-up">FFU</span>';
+  }
+  return '<span class="today-board-action-label" title="Follow-up">FU</span>';
+}
+
+function todayBoardDraftIsComplete(row) {
+  const priceInput = row?.querySelector(".today-board-new-price");
+  const dateInput = row?.querySelector(".today-board-action-date");
+  if (!priceInput || !dateInput) return false;
+  const price = todayBoardPriceValue(priceInput.value);
+  const actionDate = String(dateInput.value || "").trim();
+  if (price === null || !actionDate) return false;
+  if (dateInput.min && actionDate < dateInput.min) return false;
+  if (dateInput.max && actionDate > dateInput.max) return false;
+  return true;
+}
+
+function updateTodayBoardDraftFromRow(row) {
+  if (!row?.dataset.campaignId) return;
+  const price = row.querySelector(".today-board-new-price")?.value || "";
+  const actionDate = row.querySelector(".today-board-action-date")?.value || "";
+  const draft = { price: price.trim(), action_date: actionDate.trim() };
+  if (todayBoardDraftIsBlank(draft)) {
+    todayBoardDrafts.delete(String(row.dataset.campaignId));
+  } else {
+    todayBoardDrafts.set(String(row.dataset.campaignId), draft);
+  }
+  updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+}
+
+function updateTodayBoardDraftControls(table) {
+  const rows = getTodayBoardRows(table);
+  rows.forEach((row) => {
+    const priceInput = row.querySelector(".today-board-new-price");
+    const dateInput = row.querySelector(".today-board-action-date");
+    const actionHint = row.querySelector(".today-board-action-hint");
+    const saveButton = row.querySelector(".today-board-save");
+    if (!priceInput || !dateInput) return;
+    if (actionHint) {
+      actionHint.innerHTML = renderTodayBoardActionHint(
+        row.dataset.sortSequence,
+        row.dataset.sortCurrentPrice,
+        priceInput.value,
+      );
+    }
+    const priceValid = todayBoardPriceValue(priceInput.value) !== null;
+    const dateValue = String(dateInput.value || "").trim();
+    const dateValid = Boolean(
+      dateValue &&
+      (!dateInput.min || dateValue >= dateInput.min) &&
+      (!dateInput.max || dateValue <= dateInput.max),
+    );
+    priceInput.setAttribute("aria-invalid", priceValueIsInvalid(priceInput.value) ? "true" : "false");
+    dateInput.setAttribute("aria-invalid", dateValue && !dateValid ? "true" : "false");
+    if (saveButton) {
+      saveButton.disabled = todayBoardActivityInProgress || !priceValid || !dateValid;
+    }
+  });
+
+  const draftCount = todayBoardDrafts.size;
+  const draftCountElement = document.getElementById("today-board-draft-count");
+  if (draftCountElement) draftCountElement.textContent = String(draftCount);
+  const reviewButton = document.getElementById("today-board-review-save");
+  if (reviewButton) {
+    reviewButton.disabled = todayBoardActivityInProgress || draftCount === 0;
+  }
+}
+
+function priceValueIsInvalid(value) {
+  const raw = String(value || "").trim();
+  return Boolean(raw) && todayBoardPriceValue(raw) === null;
+}
+
+function todayBoardDraftPayload() {
+  return Array.from(todayBoardDrafts.entries()).map(([campaignId, draft]) => ({
+    campaign_id: Number(campaignId),
+    price: draft.price,
+    action_date: draft.action_date,
+  }));
+}
+
+async function getTodayBoardCsrfToken() {
+  if (todayBoardCsrfToken) return todayBoardCsrfToken;
+  const response = await fetch("/api/csrf-token", { cache: "no-store" });
+  const data = await response.json();
+  if (!response.ok || !data.csrf_token) {
+    throw new Error(data.error || "Unable to prepare the activity update.");
+  }
+  todayBoardCsrfToken = data.csrf_token;
+  return todayBoardCsrfToken;
+}
+
+function todayBoardActivityPreviewRowMarkup(row) {
+  const errors = Array.isArray(row.errors) ? row.errors : [];
+  const validation = row.ready
+    ? '<span class="today-board-preview-ready">Ready</span>'
+    : `<span class="today-board-preview-error">${errors.map(escapeDashboardHtml).join(" ") || "Needs attention"}</span>`;
+  const sequence = row.sequence_before == null
+    ? "—"
+    : `S${escapeDashboardHtml(row.sequence_before)} → S${escapeDashboardHtml(row.sequence_after)}`;
+  const price = row.current_price == null
+    ? "—"
+    : `$${escapeDashboardHtml(row.current_price)} → $${escapeDashboardHtml(row.new_price)}`;
+  return `<tr class="${row.ready ? "today-board-preview-row-ready" : "today-board-preview-row-error"}">
+    <td>${escapeDashboardHtml(row.domain)}</td>
+    <td title="${escapeDashboardHtml(row.action_label)}">${escapeDashboardHtml(row.action_short_label || "—")}</td>
+    <td>${escapeDashboardHtml(row.action_date || "—")}</td>
+    <td>${sequence}</td>
+    <td>${price}</td>
+    <td>${validation}</td>
+  </tr>`;
+}
+
+function showTodayBoardActivityPreview(data, messageOverride = "") {
+  todayBoardActivityPreviewToken = data.preview_token || null;
+  todayBoardActivityPreviewRows = Array.isArray(data.rows) ? data.rows : [];
+  const body = document.getElementById("today-board-activity-preview-body");
+  if (body) {
+    body.innerHTML = todayBoardActivityPreviewRows.length
+      ? todayBoardActivityPreviewRows.map(todayBoardActivityPreviewRowMarkup).join("")
+      : '<tr><td colspan="6">No drafted rows.</td></tr>';
+  }
+  const message = document.getElementById("today-board-activity-message");
+  if (message) message.textContent = messageOverride || data.message || "";
+  const confirmButton = document.getElementById("today-board-activity-confirm");
+  if (confirmButton) confirmButton.disabled = !data.can_update || todayBoardActivityInProgress;
+  const modal = document.getElementById("today-board-activity-modal");
+  if (modal) modal.hidden = false;
+  if (confirmButton && data.can_update) confirmButton.focus();
+}
+
+function closeTodayBoardActivityModal() {
+  const modal = document.getElementById("today-board-activity-modal");
+  if (modal) modal.hidden = true;
+  todayBoardActivityPreviewToken = null;
+  todayBoardActivityPreviewRows = [];
+  const reviewButton = document.getElementById("today-board-review-save");
+  if (reviewButton) reviewButton.focus();
+}
+
+async function reviewTodayBoardActivity() {
+  const rows = todayBoardDraftPayload();
+  if (!rows.length || todayBoardActivityInProgress) return;
+  todayBoardActivityInProgress = true;
+  updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+  try {
+    const data = await postTodayBoardRequest(
+      "/api/dashboard/todays-campaigns/activity/preview",
+      { rows },
+    );
+    showTodayBoardActivityPreview(data);
+  } catch (error) {
+    if (typeof showToast === "function") showToast(error.message, "error");
+  } finally {
+    todayBoardActivityInProgress = false;
+    updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+    const confirmButton = document.getElementById("today-board-activity-confirm");
+    if (confirmButton && todayBoardActivityPreviewToken) {
+      confirmButton.disabled = false;
+    }
+  }
+}
+
+async function confirmTodayBoardActivity() {
+  if (!todayBoardActivityPreviewToken || todayBoardActivityInProgress) return;
+  todayBoardActivityInProgress = true;
+  const confirmButton = document.getElementById("today-board-activity-confirm");
+  if (confirmButton) {
+    confirmButton.disabled = true;
+    confirmButton.textContent = "Saving…";
+  }
+  try {
+    const result = await postTodayBoardRequest(
+      "/api/dashboard/todays-campaigns/activity",
+      { preview_token: todayBoardActivityPreviewToken },
+    );
+    const savedIds = Array.isArray(result.campaign_ids)
+      ? result.campaign_ids
+      : todayBoardActivityPreviewRows.map((row) => row.campaign_id);
+    savedIds.forEach((campaignId) => todayBoardDrafts.delete(String(campaignId)));
+    closeTodayBoardActivityModal();
+    if (typeof showToast === "function") {
+      showToast(`${result.updated_count} campaign${result.updated_count === 1 ? "" : "s"} updated.`);
+    }
+    await refreshDashboard();
+  } catch (error) {
+    if (error?.status === 409 && error.preview) {
+      showTodayBoardActivityPreview(error.preview, error.message);
+    } else if (typeof showToast === "function") {
+      showToast(error.message, "error");
+    }
+  } finally {
+    todayBoardActivityInProgress = false;
+    if (confirmButton) {
+      confirmButton.textContent = "Confirm Updates";
+      confirmButton.disabled = !todayBoardActivityPreviewToken;
+    }
+    updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+  }
+}
+
+async function saveTodayBoardRow(button) {
+  const row = button.closest("tr.today-board-row");
+  if (!row || todayBoardActivityInProgress) return;
+  updateTodayBoardDraftFromRow(row);
+  if (!todayBoardDraftIsComplete(row)) return;
+  const status = row.querySelector(".today-board-save-status");
+  todayBoardActivityInProgress = true;
+  button.disabled = true;
+  if (status) status.textContent = "Saving…";
+  try {
+    const preview = await postTodayBoardRequest(
+      "/api/dashboard/todays-campaigns/activity/preview",
+      { rows: todayBoardDraftPayload().filter((item) => String(item.campaign_id) === String(row.dataset.campaignId)) },
+    );
+    if (!preview.can_update || !preview.preview_token) {
+      throw new Error(preview.rows?.[0]?.errors?.join(" ") || preview.message || "This activity is not ready to save.");
+    }
+    const result = await postTodayBoardRequest(
+      "/api/dashboard/todays-campaigns/activity",
+      { preview_token: preview.preview_token },
+    );
+    todayBoardDrafts.delete(String(row.dataset.campaignId));
+    if (status) status.textContent = "Saved";
+    if (typeof showToast === "function") showToast("Campaign activity recorded.");
+    await refreshDashboard();
+  } catch (error) {
+    if (status) status.textContent = "Not saved";
+    if (typeof showToast === "function") showToast(error.message, "error");
+  } finally {
+    todayBoardActivityInProgress = false;
+    updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+  }
+}
+
+function setAllTodayBoardDates() {
+  const dateInput = document.getElementById("today-board-all-date");
+  const value = dateInput?.value || "";
+  if (!value) {
+    if (typeof showToast === "function") showToast("Choose a date first.", "error");
+    return;
+  }
+  let updated = 0;
+  getTodayBoardRows(document.getElementById("todays-campaigns-table")).forEach((row) => {
+    const input = row.querySelector(".today-board-action-date");
+    if (!input || input.value) return;
+    if (input.min && value < input.min || input.max && value > input.max) return;
+    input.value = value;
+    updateTodayBoardDraftFromRow(row);
+    updated += 1;
+  });
+  updateTodayBoardDraftControls(document.getElementById("todays-campaigns-table"));
+  if (typeof showToast === "function") {
+    showToast(updated ? `Set ${updated} blank action date${updated === 1 ? "" : "s"}.` : "No blank dates were changed.", updated ? "success" : "error");
+  }
+}
+
+function todayBoardHasDrafts() {
+  return todayBoardDrafts.size > 0;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("beforeunload", (event) => {
+    if (!todayBoardHasDrafts()) return;
+    event.preventDefault();
+    event.returnValue = "You have unsaved Today Board activity drafts.";
+  });
+}
+
 async function renderTodaysCampaigns() {
   const table = initializeTodayBoardTable();
   const container = table?.querySelector("tbody");
@@ -806,9 +1129,33 @@ async function renderTodaysCampaigns() {
       const encodedDomain = encodeURIComponent(campaign.domain || "");
       const checked = campaign.is_done ? " checked" : "";
       const doneClass = campaign.is_done ? " today-board-done" : "";
+      const draft = todayBoardDrafts.get(String(campaign.campaign_id)) || {
+        price: "",
+        action_date: "",
+      };
+      const price = escapeDashboardHtml(draft.price);
+      const actionDate = escapeDashboardHtml(draft.action_date);
+      const actionHint = renderTodayBoardActionHint(
+        campaign.sequence,
+        campaign.current_price,
+        draft.price,
+      );
+      const dateMin = escapeDashboardHtml(campaign.action_date_min || "");
+      const dateMax = escapeDashboardHtml(campaign.action_date_max || "");
+      const emailMarkup = emails.length
+        ? Array.from({ length: Math.ceil(emails.length / 6) }, (_, lineIndex) => {
+            const line = emails
+              .slice(lineIndex * 6, lineIndex * 6 + 6)
+              .map((code) => `<span class="today-board-email-code">${escapeDashboardHtml(code)}</span>`)
+              .join(", ");
+            return `${line}${lineIndex < Math.ceil(emails.length / 6) - 1 ? ", <br>" : ""}`;
+          }).join("")
+        : "—";
+      const sharedEmailMarkup = sharedEmails.length
+        ? `<span class="today-board-shared-email-summary" title="Shared email accounts: ${escapeDashboardHtml(sharedEmails.join(", "))}" aria-label="${escapeDashboardHtml(`${sharedEmails.length} shared email accounts: ${sharedEmails.join(", ")}`)}">${sharedEmails.length}</span>`
+        : "—";
       return `
         <tr class="today-board-row${doneClass}"
-          draggable="true"
           data-campaign-id="${campaign.campaign_id}"
           data-sort-domain="${domain}"
           data-sort-status="${escapeDashboardHtml(campaign.status)}"
@@ -823,18 +1170,28 @@ async function renderTodaysCampaigns() {
           <td class="today-board-select-cell"><input class="today-board-select" type="radio" name="today-board-selection" value="${campaign.campaign_id}" aria-label="Select ${domain} for reordering"></td>
           <td><input class="today-board-done-checkbox" type="checkbox"${checked} aria-label="Mark ${domain} as done"></td>
           <td class="dashboard-domain-cell"><a class="today-board-domain" href="/domains?history_id=${campaign.campaign_id}&domain=${encodedDomain}" target="_blank" rel="noopener noreferrer">${domain}</a></td>
-          <td>${escapeDashboardHtml(campaign.status)}</td>
-          <td>${escapeDashboardHtml(campaign.sequence)}</td>
-          <td>$${escapeDashboardHtml(campaign.current_price)}</td>
-          <td>${escapeDashboardHtml(emails.join(", "))}</td>
-          <td>${escapeDashboardHtml(sharedEmails.join(", ")) || "—"}</td>
-          <td class="today-board-actions-cell"><div class="today-board-row-actions"><button type="button" class="today-board-unreserve" aria-label="Unreserve" title="Unreserve">↩</button><button type="button" class="today-board-remove" aria-label="Remove ${domain} from Today board" title="Remove from Today board">×</button></div></td>
+          <td class="today-board-status-cell">${renderDashboardStatus(campaign.status)}</td>
+          <td class="today-board-sequence-cell">${escapeDashboardHtml(campaign.sequence)}</td>
+          <td class="today-board-current-price-cell">$${escapeDashboardHtml(campaign.current_price)}</td>
+          <td class="today-board-new-price-cell">
+            <label class="sr-only" for="today-board-price-${campaign.campaign_id}">New price for ${domain}</label>
+            <input id="today-board-price-${campaign.campaign_id}" class="today-board-new-price" type="number" inputmode="numeric" min="1" step="1" value="${price}" placeholder="Price" aria-describedby="today-board-action-${campaign.campaign_id}">
+          </td>
+          <td class="today-board-action-date-cell">
+            <label class="sr-only" for="today-board-date-${campaign.campaign_id}">Action date for ${domain}</label>
+            <input id="today-board-date-${campaign.campaign_id}" class="today-board-action-date" type="date" min="${dateMin}" max="${dateMax}" value="${actionDate}">
+          </td>
+          <td class="today-board-action-cell"><span id="today-board-action-${campaign.campaign_id}" class="today-board-action-hint">${actionHint}</span></td>
+          <td class="today-board-email-cell" data-email-count="${emails.length}">${emailMarkup}</td>
+          <td class="today-board-shared-email-cell">${sharedEmailMarkup}</td>
+          <td class="today-board-actions-cell"><div class="today-board-row-actions"><button type="button" class="btn btn-primary btn-compact today-board-save" disabled>Save</button><button type="button" class="today-board-unreserve" aria-label="Unreserve" title="Unreserve">↩</button><button type="button" class="today-board-remove" aria-label="Remove ${domain} from Today board" title="Remove from Today board">×</button><span class="today-board-save-status" role="status" aria-live="polite"></span></div></td>
         </tr>`;
     }).join("");
+    updateTodayBoardDraftControls(table);
     updateTodayBoardSortControls(table);
   } catch (error) {
     if (renderVersion !== todayBoardRenderVersion) return;
-    container.innerHTML = `<tr><td colspan="10" class="dashboard-error">${escapeDashboardHtml(error.message)}</td></tr>`;
+    container.innerHTML = `<tr><td colspan="13" class="dashboard-error">${escapeDashboardHtml(error.message)}</td></tr>`;
   }
 }
 
@@ -907,7 +1264,10 @@ async function removeTodayBoardEntry(button) {
   const row = button.closest("tr");
   const campaignId = row?.dataset.campaignId;
   const domain = row?.querySelector(".today-board-domain")?.textContent || "this campaign";
-  if (!campaignId || !window.confirm(`Remove ${domain} from today's board only? Its reservation will remain unchanged.`)) return;
+  const draftWarning = todayBoardDrafts.has(String(campaignId))
+    ? " Any unsaved activity for this campaign will be discarded."
+    : "";
+  if (!campaignId || !window.confirm(`Remove ${domain} from today's board only? Its reservation will remain unchanged.${draftWarning}`)) return;
 
   row.remove();
   const table = document.getElementById("todays-campaigns-table");
@@ -916,6 +1276,8 @@ async function removeTodayBoardEntry(button) {
     await postTodayBoardRequest(
       `/api/dashboard/todays-campaigns/${campaignId}/remove`,
     );
+    todayBoardDrafts.delete(String(campaignId));
+    updateTodayBoardDraftControls(table);
     if (typeof showToast === "function") showToast("Removed from Today board. Reservation unchanged.");
   } catch (error) {
     if (typeof showToast === "function") showToast(error.message, "error");
@@ -927,11 +1289,15 @@ async function unreserveTodayBoardEntry(button) {
   const row = button.closest("tr");
   const campaignId = row?.dataset.campaignId;
   const domain = row?.querySelector(".today-board-domain")?.textContent || "this campaign";
-  if (!campaignId || !window.confirm(`Unreserve ${domain}? This will remove its current reservation and free the reserved email allocation.`)) return;
+  const draftWarning = todayBoardDrafts.has(String(campaignId))
+    ? " Any unsaved activity for this campaign will be discarded."
+    : "";
+  if (!campaignId || !window.confirm(`Unreserve ${domain}? This will remove its current reservation and free the reserved email allocation.${draftWarning}`)) return;
 
   button.disabled = true;
   try {
     await unreserveCampaign(campaignId);
+    todayBoardDrafts.delete(String(campaignId));
     row.remove();
     const table = document.getElementById("todays-campaigns-table");
     updateTodayBoardSortControls(table);
@@ -946,13 +1312,17 @@ async function unreserveTodayBoardEntry(button) {
 }
 
 async function resetTodayBoard() {
-  const confirmation = "This resets only today's board order, Done state, and Today-only removals. Campaigns and reservations are not changed.";
+  const draftWarning = todayBoardHasDrafts()
+    ? " Unsaved activity drafts will be discarded."
+    : "";
+  const confirmation = `This resets only today's board order, Done state, and Today-only removals. Campaigns and reservations are not changed.${draftWarning}`;
   if (!window.confirm(confirmation)) return;
 
   const button = document.getElementById("today-board-reset");
   if (button) button.disabled = true;
   try {
     await postTodayBoardRequest("/api/dashboard/todays-campaigns/reset");
+    todayBoardDrafts.clear();
     await renderTodaysCampaigns();
     if (typeof showToast === "function") showToast("Today board reset.");
   } catch (error) {
@@ -988,8 +1358,9 @@ async function updateReservationBoard() {
         : [];
       const visibleDomains = reservedDomains.slice(0, 2);
       const additionalDomains = reservedDomains.slice(2);
+      const reservedDomainNames = escapeDashboardHtml(reservedDomains.join(", "));
       const domainMarkup = visibleDomains.length
-        ? `<div class="reservation-board-domains" role="list" aria-label="Reserved domains">
+        ? `<div class="reservation-board-domains" role="list" aria-label="Reserved domains" title="Reserved domains: ${reservedDomainNames}">
             ${visibleDomains.map((domain) => {
               const fullDomain = escapeDashboardHtml(domain);
               return `<span class="reservation-board-domain" role="listitem" title="${fullDomain}" aria-label="${fullDomain}">${fullDomain}</span>`;
@@ -1000,16 +1371,20 @@ async function updateReservationBoard() {
               return `<span class="reservation-board-domain reservation-board-more" title="Additional domains: ${additionalNames}" aria-label="${escapeDashboardHtml(additionalLabel)}">+${additionalDomains.length} more</span>`;
             })() : ""}
           </div>`
-        : "";
+        : `<div class="reservation-board-domains" aria-hidden="true"></div>`;
+      const cardAriaLabel = `${code}: ${stateLabel}, capacity ${count} of ${limit}${reservedDomains.length ? `, reserved domains: ${reservedDomainNames}` : ""}`;
+      const cardTitle = `${stateLabel}${reservedDomains.length ? ` — ${reservedDomainNames}` : ""}`;
 
       return `
-        <div class="acc-item ${presentation.className}">
-          <strong class="reservation-board-code" title="${code}">${code}</strong>
-          ${domainMarkup}
-          <div class="reservation-board-meta">
-            <span class="reservation-board-state">${stateLabel}</span>
-            <span class="reservation-board-count">${count}/${limit}</span>
+        <div class="acc-item ${presentation.className}" role="group" aria-label="${cardAriaLabel}" title="${cardTitle}">
+          <div class="reservation-board-header">
+            <strong class="reservation-board-code" title="${code}">${code}</strong>
+            <div class="reservation-board-meta">
+              <span class="reservation-board-state sr-only" title="${stateLabel}">${stateLabel}</span>
+              <span class="reservation-board-count" title="Capacity: ${count} of ${limit}" aria-label="Capacity ${count} of ${limit}">${count}/${limit}</span>
+            </div>
           </div>
+          ${domainMarkup}
         </div>`;
     })
     .join("");

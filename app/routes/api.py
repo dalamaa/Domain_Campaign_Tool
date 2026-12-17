@@ -1556,6 +1556,74 @@ def get_todays_campaigns():
     return response
 
 
+@bp.route('/csrf-token', methods=['GET'])
+def get_csrf_token_route():
+    from app.services.csrf_service import get_csrf_token
+
+    return jsonify({'csrf_token': get_csrf_token()})
+
+
+@bp.route('/dashboard/todays-campaigns/activity/preview', methods=['POST'])
+@_csrf_protected
+def preview_todays_campaign_activity():
+    from app.services.today_board_activity_service import (
+        TodayBoardActivityRequestError,
+        preview_today_board_activity,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if not isinstance(data, dict) or set(data) != {'rows'}:
+            raise TodayBoardActivityRequestError(
+                'Activity preview requires a rows list.'
+            )
+        return jsonify(preview_today_board_activity(data['rows']))
+    except TodayBoardActivityRequestError as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            'success': False,
+            'error': 'Unable to review Today Board activity. Try again.',
+        }), 500
+
+
+@bp.route('/dashboard/todays-campaigns/activity', methods=['POST'])
+@_csrf_protected
+def confirm_todays_campaign_activity():
+    from app.services.today_board_activity_service import (
+        StaleTodayBoardActivityError,
+        TodayBoardActivityRequestError,
+        confirm_today_board_activity,
+    )
+
+    data = request.get_json(silent=True) or {}
+    try:
+        if not isinstance(data, dict) or set(data) != {'preview_token'}:
+            raise TodayBoardActivityRequestError(
+                'Activity confirmation requires a preview token.'
+            )
+        result = confirm_today_board_activity(data['preview_token'])
+        return jsonify({'success': True, **result})
+    except StaleTodayBoardActivityError as exc:
+        return jsonify({
+            'success': False,
+            'stale': True,
+            'error': str(exc),
+            'preview': exc.preview,
+        }), 409
+    except TodayBoardActivityRequestError as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            'success': False,
+            'error': 'Unable to record Today Board activity. No rows were updated.',
+        }), 500
+
+
 @bp.route('/dashboard/todays-campaigns/<int:campaign_id>/done', methods=['POST'])
 def set_todays_campaign_done(campaign_id):
     from app.services.today_board_service import (

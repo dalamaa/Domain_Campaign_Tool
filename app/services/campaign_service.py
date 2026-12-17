@@ -33,6 +33,15 @@ def _action_type_value(action_type):
     return action_type.value if isinstance(action_type, ActionType) else action_type
 
 
+def infer_follow_up_action_type(current_sequence):
+    """Return the follow-up action for the next sequence after current state."""
+    return (
+        ActionType.FIRST_FOLLOW_UP
+        if int(current_sequence) == 1
+        else ActionType.FOLLOW_UP
+    )
+
+
 def _parse_price_reduction_amount(value):
     if value is None or (isinstance(value, str) and not value.strip()):
         raise PriceReductionValidationError(

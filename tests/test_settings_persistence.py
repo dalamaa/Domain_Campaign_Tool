@@ -1,11 +1,11 @@
 import pytest
 from app import create_app
 from app.models.models import db, Setting
+from tests.test_config import TestConfig
 
 @pytest.fixture
 def app():
-    app = create_app()
-    app.config.update({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:"})
+    app = create_app(config_class=TestConfig)
     with app.app_context():
         db.create_all()
         yield app
@@ -40,4 +40,3 @@ def test_settings_persistence_independence(client):
     res = client.get('/api/settings/follow-up-config')
     assert res.json['normal']['min'] == '7'
     assert res.json['normal']['max'] == '10'
-
